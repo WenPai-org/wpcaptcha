@@ -1,0 +1,123 @@
+# Copyright (C) 2026 WenPai
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: WPCaptcha 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wenpai.org/docs/wpcaptcha\n"
+"POT-Creation-Date: 2026-12-04 19:40+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: WenPai <support@wenpai.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Domain: wpcaptcha\n"
+
+#: wpcaptcha.php:3
+msgid "WPCaptcha"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:54
+msgid "文派验证码"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:83
+msgid "概览"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:84
+msgid "引擎与灾备"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:85
+msgid "表单防护"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:86
+msgid "诊断与日志"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:209
+msgid "引擎与灾备设置已保存。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:212
+msgid "表单防护开关已保存。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:219
+msgid "双节点连通性探测完成，主备节点均可达。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:219
+msgid "节点探测完成，部分节点存在异常，请查看下方详情。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:226
+msgid "已重置全部引擎的熔断器状态。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin.php:245
+msgid "已恢复为默认设置。"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:48
+msgid "实时节点连通性测试"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:64
+msgid "立即探测节点"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:89
+msgid "熔断器状态与重置"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:111
+msgid "重置熔断器"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:130
+msgid "WP-CLI 命令参考"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:145
+msgid "配置迁移与恢复默认"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:154
+msgid "导出脱敏 JSON 配置"
+msgstr ""
+
+#: includes/admin/class-wpcaptcha-admin-tools.php:162
+msgid "恢复默认设置"
+msgstr ""
+
+#: includes/class-wpcaptcha-abilities.php:41
+msgid "Get WPCaptcha Status"
+msgstr ""
+
+#: includes/class-wpcaptcha-abilities.php:64
+msgid "Verify WPCaptcha Token"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:145
+msgid "Captcha verification failed."
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:246
+msgid "Captcha service is temporarily unavailable."
+msgstr ""
+
+#: includes/class-wpcaptcha-failopen-l1.php:50
+msgid "Leave empty"
+msgstr ""
+
+#: includes/class-wpcaptcha-interop.php:184
+msgid "WPCaptcha engine manager is not initialized."
+msgstr ""
+
+#: includes/class-wpcaptcha-interop.php:197
+msgid "Captcha verification did not succeed."
+msgstr ""

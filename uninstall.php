@@ -1,0 +1,103 @@
+<?php
+/**
+ * Uninstall handler for WPCaptcha.
+ *
+ * Cleans up WPCaptcha-owned options and transients unless the site owner
+ * explicitly opted to retain data via `keep_data_on_uninstall`.
+ *
+ * IMPORTANT: Never modifies or deletes `wenpai_site_binding`, which is owned
+ * by `wp-china-yes`.
+ *
+ * @package WPCaptcha
+ */
+
+if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
+	exit;
+}
+
+$wpcaptcha_uninstall_site = static function () {
+	$settings = function_exists( 'get_option' )
+		? get_option( 'wpcaptcha_settings', array() )
+		: array();
+
+	if ( is_array( $settings ) && ! empty( $settings['keep_data_on_uninstall'] ) ) {
+		return;
+	}
+
+	// Plugin-owned options only. Never touch `wenpai_site_binding` (owned by wp-china-yes).
+	$options_to_delete = array(
+		'wpcaptcha_settings',
+		'wpcaptcha_daily_stats',
+		'wpcaptcha_failopen_count',
+		'wpcaptcha_l1_signing_secret',
+		'wpcaptcha_license_entitlement_cache',
+	);
+
+	if ( function_exists( 'delete_option' ) ) {
+		foreach ( $options_to_delete as $option_name ) {
+			delete_option( $option_name );
+		}
+	}
+
+	// Circuit breaker, probe result, and entitlement transients.
+	$transients_to_delete = array(
+		'wpcaptcha_cb_wordyeah',
+		'wpcaptcha_cb_turnstile',
+		'wpcaptcha_cb_recaptcha',
+		'wpcaptcha_admin_probe_result',
+		'wpcaptcha_license_entitlement',
+	);
+
+	if ( function_exists( 'get_current_user_id' ) ) {
+		$uid = (int) get_current_user_id();
+		if ( $uid > 0 ) {
+			$transients_to_delete[] = 'wpcaptcha_admin_notice_' . $uid;
+		}
+	}
+
+	if ( function_exists( 'delete_transient' ) ) {
+		foreach ( $transients_to_delete as $transient_name ) {
+			delete_transient( $transient_name );
+		}
+	}
+
+	// Best-effort cleanup of per-user flash notice transients in the options table.
+	if (
+		isset( $GLOBALS['wpdb'] )
+		&& is_object( $GLOBALS['wpdb'] )
+		&& ! empty( $GLOBALS['wpdb']->options )
+		&& method_exists( $GLOBALS['wpdb'], 'prepare' )
+		&& method_exists( $GLOBALS['wpdb'], 'query' )
+	) {
+		$wpdb    = $GLOBALS['wpdb'];
+		$options = $wpdb->options;
+		$like_v  = '_transient_wpcaptcha_admin_notice_%';
+		$like_t  = '_transient_timeout_wpcaptcha_admin_notice_%';
+		$wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$options} WHERE option_name LIKE %s OR option_name LIKE %s",
+				$like_v,
+				$like_t
+			)
+		);
+	}
+};
+
+if (
+	function_exists( 'is_multisite' )
+	&& is_multisite()
+	&& function_exists( 'get_sites' )
+	&& function_exists( 'switch_to_blog' )
+	&& function_exists( 'restore_current_blog' )
+) {
+	$wpcaptcha_site_ids = get_sites( array( 'fields' => 'ids' ) );
+	if ( is_array( $wpcaptcha_site_ids ) ) {
+		foreach ( $wpcaptcha_site_ids as $wpcaptcha_site_id ) {
+			switch_to_blog( (int) $wpcaptcha_site_id );
+			$wpcaptcha_uninstall_site();
+			restore_current_blog();
+		}
+	}
+} else {
+	$wpcaptcha_uninstall_site();
+}
