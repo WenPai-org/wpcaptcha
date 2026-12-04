@@ -1,0 +1,188 @@
+<?php
+/**
+ * Plugin Name: 文派验证码 (WPCaptcha)
+ * Plugin URI: https://wpcy.com/captcha
+ * Description: 文派生态多重验证码聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及 3 秒熔断 Fail-Open L1 防锁死保护。
+ * Version: 1.0.0
+ * Requires at least: 6.2
+ * Requires PHP: 7.4
+ * Author: WenPai
+ * Author URI: https://wenpai.org
+ * License: GPLv3 or later
+ * Text Domain: wpcaptcha
+ * Update URI: https://updates.wenpai.net
+ *
+ * @package WPCaptcha
+ */
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+	exit;
+}
+
+if ( ! defined( 'WPCAPTCHA_VERSION' ) ) {
+	define( 'WPCAPTCHA_VERSION', '1.0.0' );
+}
+if ( ! defined( 'WPCAPTCHA_FILE' ) ) {
+	define( 'WPCAPTCHA_FILE', __FILE__ );
+}
+if ( ! defined( 'WPCAPTCHA_DIR' ) ) {
+	define( 'WPCAPTCHA_DIR', dirname( __FILE__ ) . '/' );
+}
+if ( ! defined( 'WPCAPTCHA_URL' ) ) {
+	define(
+		'WPCAPTCHA_URL',
+		function_exists( 'plugin_dir_url' ) ? plugin_dir_url( __FILE__ ) : ''
+	);
+}
+
+// Load WenPai Admin UI kit at top level only in admin context when present.
+if (
+	function_exists( 'is_admin' )
+	&& is_admin()
+	&& file_exists( WPCAPTCHA_DIR . 'lib/wenpai-admin-ui/php/load.php' )
+) {
+	require_once WPCAPTCHA_DIR . 'lib/wenpai-admin-ui/php/load.php';
+}
+
+// Core Lane 1 classes.
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-options.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-ecosystem.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-failopen-l1.php';
+require_once WPCAPTCHA_DIR . 'includes/engines/interface-wpcaptcha-engine.php';
+require_once WPCAPTCHA_DIR . 'includes/engines/class-engine-wordyeah.php';
+require_once WPCAPTCHA_DIR . 'includes/engines/class-engine-turnstile.php';
+require_once WPCAPTCHA_DIR . 'includes/engines/class-engine-recaptcha.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-engine-manager.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-interop.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-cli.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-abilities.php';
+
+if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
+
+	class WPCaptcha_Plugin {
+
+		/**
+		 * Singleton instance.
+		 *
+		 * @var WPCaptcha_Plugin|null
+		 */
+		private static $instance = null;
+
+		/**
+		 * Options repository.
+		 *
+		 * @var WPCaptcha_Options
+		 */
+		public $options;
+
+		/**
+		 * Ecosystem helper.
+		 *
+		 * @var WPCaptcha_Ecosystem
+		 */
+		public $ecosystem;
+
+		/**
+		 * Fail-Open L1 guard.
+		 *
+		 * @var WPCaptcha_FailOpen_L1
+		 */
+		public $failopen_l1;
+
+		/**
+		 * Multi-engine dispatcher.
+		 *
+		 * @var WPCaptcha_Engine_Manager
+		 */
+		public $engine_manager;
+
+		/**
+		 * Boot and return the plugin singleton.
+		 *
+		 * @return WPCaptcha_Plugin
+		 */
+		public static function instance() {
+			if ( null === self::$instance ) {
+				self::$instance = new self();
+			}
+
+			return self::$instance;
+		}
+
+		/**
+		 * Constructor.
+		 */
+		private function __construct() {
+			$this->options        = new WPCaptcha_Options();
+			$this->ecosystem      = new WPCaptcha_Ecosystem();
+			$this->failopen_l1    = new WPCaptcha_FailOpen_L1();
+			$this->engine_manager = new WPCaptcha_Engine_Manager( $this->options, $this->failopen_l1 );
+
+			WPCaptcha_Interop::set_runtime( $this->engine_manager, $this->ecosystem );
+			WPCaptcha_CLI::register();
+			WPCaptcha_Abilities::init();
+
+			$this->load_optional_modules();
+
+			if ( function_exists( 'do_action' ) ) {
+				do_action( 'wpcaptcha_boot', $this );
+			}
+		}
+
+		/**
+		 * Defensively load optional Lane 2/3 integration and admin modules when present.
+		 *
+		 * @return void
+		 */
+		private function load_optional_modules() {
+			$optional_files = array(
+				WPCAPTCHA_DIR . 'includes/integrations/class-wpcaptcha-integrations.php',
+				WPCAPTCHA_DIR . 'includes/admin/class-wpcaptcha-admin.php',
+			);
+
+			foreach ( $optional_files as $file ) {
+				if ( file_exists( $file ) ) {
+					require_once $file;
+				}
+			}
+
+			$optional_dirs = array(
+				WPCAPTCHA_DIR . 'includes/integrations',
+				WPCAPTCHA_DIR . 'includes/admin',
+			);
+
+			foreach ( $optional_dirs as $dir ) {
+				if ( ! is_dir( $dir ) ) {
+					continue;
+				}
+				$matches = glob( $dir . '/*.php' );
+				if ( ! is_array( $matches ) ) {
+					continue;
+				}
+				sort( $matches );
+				foreach ( $matches as $php_file ) {
+					if ( file_exists( $php_file ) ) {
+						require_once $php_file;
+					}
+				}
+			}
+		}
+	}
+}
+
+if ( ! function_exists( 'wpcaptcha_boot_plugin' ) ) {
+	/**
+	 * Initialize WPCaptcha plugin instance.
+	 *
+	 * @return WPCaptcha_Plugin
+	 */
+	function wpcaptcha_boot_plugin() {
+		return WPCaptcha_Plugin::instance();
+	}
+}
+
+if ( function_exists( 'add_action' ) ) {
+	add_action( 'plugins_loaded', 'wpcaptcha_boot_plugin', 10 );
+} else {
+	wpcaptcha_boot_plugin();
+}

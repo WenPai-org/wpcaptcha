@@ -1,0 +1,221 @@
+<?php
+/**
+ * Cloudflare Turnstile captcha engine (strictly official Cloudflare endpoint, 3s timeout).
+ *
+ * @package WPCaptcha
+ */
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+	exit;
+}
+
+if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
+
+	class WPCaptcha_Engine_Turnstile implements WPCaptcha_Engine_Interface {
+
+		const VERIFY_URL        = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+		const WIDGET_SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+
+		/**
+		 * Options repository.
+		 *
+		 * @var WPCaptcha_Options
+		 */
+		private $options;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param WPCaptcha_Options $options Options repository.
+		 */
+		public function __construct( WPCaptcha_Options $options ) {
+			$this->options = $options;
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_id() {
+			return 'turnstile';
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_label() {
+			return 'Cloudflare Turnstile';
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function is_configured() {
+			$site_key = trim( (string) $this->options->get( 'turnstile_site_key', '' ) );
+			$secret   = trim( (string) $this->options->get( 'turnstile_secret_key', '' ) );
+
+			return '' !== $site_key && '' !== $secret;
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_token_field_name() {
+			return 'cf-turnstile-response';
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function render_widget( array $args = array() ) {
+			$site_key   = (string) $this->options->get( 'turnstile_site_key', '' );
+			$timeout_ms = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$fallback   = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$action     = isset( $args['action'] ) ? (string) $args['action'] : 'default';
+
+			return sprintf(
+				'<div class="wpcaptcha-widget wpcaptcha-engine-turnstile cf-turnstile" data-engine="turnstile" data-sitekey="%s" data-script-url="%s" data-timeout-ms="%d" data-fallback-engine="%s" data-action="%s"></div>',
+				self::esc_attr_safe( $site_key ),
+				self::esc_attr_safe( self::WIDGET_SCRIPT_URL ),
+				$timeout_ms,
+				self::esc_attr_safe( $fallback ),
+				self::esc_attr_safe( $action )
+			);
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function verify( $token, array $context = array() ) {
+			$token = trim( (string) $token );
+			if ( '' === $token ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'missing_token',
+					'error_message'   => 'Missing Turnstile response token.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			$secret = trim( (string) $this->options->get( 'turnstile_secret_key', '' ) );
+			if ( '' === $secret ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'missing_secret',
+					'error_message'   => 'Turnstile secret key is not configured.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			if ( ! function_exists( 'wp_remote_post' ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'http_client_missing',
+					'error_message'   => 'WordPress HTTP API is unavailable.',
+					'transport_error' => true,
+					'http_status'     => 0,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			$timeout = (int) $this->options->get( 'server_timeout_sec', 3 );
+			$body    = array(
+				'secret'   => $secret,
+				'response' => $token,
+			);
+			if ( ! empty( $context['remote_ip'] ) && is_string( $context['remote_ip'] ) ) {
+				$body['remoteip'] = $context['remote_ip'];
+			}
+
+			$response = wp_remote_post(
+				self::VERIFY_URL,
+				array(
+					'timeout' => max( 1, $timeout ),
+					'body'    => $body,
+				)
+			);
+
+			if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'upstream_timeout',
+					'error_message'   => $response->get_error_message(),
+					'transport_error' => true,
+					'http_status'     => 0,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			$status = function_exists( 'wp_remote_retrieve_response_code' )
+				? (int) wp_remote_retrieve_response_code( $response )
+				: 0;
+
+			if ( $status >= 500 || 0 === $status ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'upstream_5xx',
+					'error_message'   => sprintf( 'Turnstile upstream returned HTTP %d.', $status ),
+					'transport_error' => true,
+					'http_status'     => $status,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			$raw_body = function_exists( 'wp_remote_retrieve_body' )
+				? (string) wp_remote_retrieve_body( $response )
+				: '';
+			$decoded  = json_decode( $raw_body, true );
+
+			if ( is_array( $decoded ) && ! empty( $decoded['success'] ) ) {
+				return array(
+					'success'         => true,
+					'engine'          => $this->get_id(),
+					'error_code'      => '',
+					'error_message'   => '',
+					'transport_error' => false,
+					'http_status'     => $status,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			return array(
+				'success'         => false,
+				'engine'          => $this->get_id(),
+				'error_code'      => 'verification_failed',
+				'error_message'   => 'Turnstile verification failed.',
+				'transport_error' => false,
+				'http_status'     => $status,
+				'endpoint'        => self::VERIFY_URL,
+			);
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_health_endpoints() {
+			return array( self::WIDGET_SCRIPT_URL );
+		}
+
+		/**
+		 * Safe attribute escaping.
+		 *
+		 * @param string $value Raw value.
+		 * @return string
+		 */
+		private static function esc_attr_safe( $value ) {
+			if ( function_exists( 'esc_attr' ) ) {
+				return esc_attr( $value );
+			}
+
+			return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
+		}
+	}
+}
