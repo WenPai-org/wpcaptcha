@@ -104,6 +104,13 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 		public $integration_manager = null;
 
 		/**
+		 * Admin UI controller.
+		 *
+		 * @var WPCaptcha_Admin|null
+		 */
+		public $admin = null;
+
+		/**
 		 * Boot and return the plugin singleton.
 		 *
 		 * @return WPCaptcha_Plugin
@@ -135,6 +142,13 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 				$this->integration_manager = new WPCaptcha_Integration_Manager( $this->options->get_all() );
 				if ( function_exists( 'add_action' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
 					$this->integration_manager->init();
+				}
+			}
+
+			if ( function_exists( 'is_admin' ) && is_admin() && class_exists( 'WPCaptcha_Admin' ) ) {
+				$this->admin = new WPCaptcha_Admin( $this->options, $this->engine_manager, $this->ecosystem );
+				if ( function_exists( 'add_action' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+					$this->admin->init();
 				}
 			}
 
