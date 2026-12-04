@@ -97,6 +97,13 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 		public $engine_manager;
 
 		/**
+		 * Form integration manager.
+		 *
+		 * @var WPCaptcha_Integration_Manager|null
+		 */
+		public $integration_manager = null;
+
+		/**
 		 * Boot and return the plugin singleton.
 		 *
 		 * @return WPCaptcha_Plugin
@@ -123,6 +130,13 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 			WPCaptcha_Abilities::init();
 
 			$this->load_optional_modules();
+
+			if ( class_exists( 'WPCaptcha_Integration_Manager' ) ) {
+				$this->integration_manager = new WPCaptcha_Integration_Manager( $this->options->get_all() );
+				if ( function_exists( 'add_action' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+					$this->integration_manager->init();
+				}
+			}
 
 			if ( function_exists( 'do_action' ) ) {
 				do_action( 'wpcaptcha_boot', $this );

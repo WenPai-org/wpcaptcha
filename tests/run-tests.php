@@ -7,6 +7,9 @@
  * @package WPCaptcha
  */
 
+if ( ! defined( 'ABSPATH' ) ) {
+	define( 'ABSPATH', dirname( __DIR__ ) . '/' );
+}
 define( 'WPCAPTCHA_TESTING', true );
 
 $GLOBALS['wp_mock_options']    = array();
