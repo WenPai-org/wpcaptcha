@@ -20,6 +20,7 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 		const SECRET_OPTION         = 'wpcaptcha_l1_signing_secret';
 		const MIN_SUBMIT_SECONDS    = 1.2;
 		const MAX_TOKEN_AGE_SECONDS = 86400; // 24 hours.
+		const MAX_TIMESTAMP_BYTES   = 128;
 
 		/**
 		 * Generate a signed timestamp token for minimum submit duration checks.
@@ -69,25 +70,23 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 		public function verify_detailed( array $payload = array(), $now = null ) {
 			$current_time = null !== $now ? (float) $now : microtime( true );
 
-			// 1. Honeypot trap: any non-empty value indicates automated bot submission.
-			if ( isset( $payload[ self::HONEYPOT_FIELD ] ) && '' !== trim( (string) $payload[ self::HONEYPOT_FIELD ] ) ) {
-				return array(
-					'passed'               => false,
-					'degraded_cached_page' => false,
-					'code'                 => 'wpcaptcha_l1_honeypot',
-					'message'              => 'Verification failed: automated submission detected.',
-				);
+			// 1. Honeypot trap: any non-empty or non-scalar value indicates automated bot submission.
+			if ( isset( $payload[ self::HONEYPOT_FIELD ] ) ) {
+				if ( ! is_scalar( $payload[ self::HONEYPOT_FIELD ] ) || '' !== trim( (string) $payload[ self::HONEYPOT_FIELD ] ) ) {
+					return array(
+						'passed'               => false,
+						'degraded_cached_page' => false,
+						'code'                 => 'wpcaptcha_l1_honeypot',
+						'message'              => 'Verification failed: automated submission detected.',
+					);
+				}
 			}
 
 			$degraded_cached_page = false;
 
-			// 2. Signed minimum submit duration check (>= 1.2s, max 24h).
-			if ( isset( $payload[ self::TIMESTAMP_FIELD ] ) && '' !== trim( (string) $payload[ self::TIMESTAMP_FIELD ] ) ) {
-				$token = trim( (string) $payload[ self::TIMESTAMP_FIELD ] );
-				$parts = explode( '.', $token );
-
-				// Format is "<seconds>.<millis>.<hex_sig>" (3 parts).
-				if ( count( $parts ) !== 3 ) {
+			// 2. Signed minimum submit duration check (>= 1.2s, max 24h, no future clock tampering).
+			if ( isset( $payload[ self::TIMESTAMP_FIELD ] ) ) {
+				if ( ! is_scalar( $payload[ self::TIMESTAMP_FIELD ] ) ) {
 					return array(
 						'passed'               => false,
 						'degraded_cached_page' => false,
@@ -96,32 +95,70 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 					);
 				}
 
-				$raw_ts   = $parts[0] . '.' . $parts[1];
-				$sig      = $parts[2];
-				$expected = hash_hmac( 'sha256', $raw_ts, $this->get_signing_key() );
-
-				if ( ! hash_equals( $expected, $sig ) ) {
+				$raw_input = (string) $payload[ self::TIMESTAMP_FIELD ];
+				if ( strlen( $raw_input ) > self::MAX_TIMESTAMP_BYTES ) {
 					return array(
 						'passed'               => false,
 						'degraded_cached_page' => false,
-						'code'                 => 'wpcaptcha_l1_invalid_signature',
-						'message'              => 'Verification failed: invalid timing signature.',
+						'code'                 => 'wpcaptcha_l1_invalid_timestamp',
+						'message'              => 'Verification failed: malformed timing token.',
 					);
 				}
 
-				$elapsed = $current_time - (float) $raw_ts;
-				if ( $elapsed < self::MIN_SUBMIT_SECONDS ) {
-					return array(
-						'passed'               => false,
-						'degraded_cached_page' => false,
-						'code'                 => 'wpcaptcha_l1_too_fast',
-						'message'              => 'Verification failed: form submitted too quickly.',
-					);
-				}
+				$token = trim( $raw_input );
+				if ( '' !== $token ) {
+					$parts = explode( '.', $token );
 
-				if ( $elapsed > self::MAX_TOKEN_AGE_SECONDS ) {
-					// Cached page older than 24h: degrade gracefully without locking out the user.
-					$degraded_cached_page = true;
+					// Format is "<seconds>.<millis>.<hex_sig>" (3 parts).
+					if (
+						count( $parts ) !== 3
+						|| ! ctype_digit( $parts[0] )
+						|| ! ctype_digit( $parts[1] )
+					) {
+						return array(
+							'passed'               => false,
+							'degraded_cached_page' => false,
+							'code'                 => 'wpcaptcha_l1_invalid_timestamp',
+							'message'              => 'Verification failed: malformed timing token.',
+						);
+					}
+
+					$raw_ts   = $parts[0] . '.' . $parts[1];
+					$sig      = $parts[2];
+					$expected = hash_hmac( 'sha256', $raw_ts, $this->get_signing_key() );
+
+					if ( ! hash_equals( $expected, $sig ) ) {
+						return array(
+							'passed'               => false,
+							'degraded_cached_page' => false,
+							'code'                 => 'wpcaptcha_l1_invalid_signature',
+							'message'              => 'Verification failed: invalid timing signature.',
+						);
+					}
+
+					$elapsed = $current_time - (float) $raw_ts;
+					if ( $elapsed < 0.0 ) {
+						return array(
+							'passed'               => false,
+							'degraded_cached_page' => false,
+							'code'                 => 'wpcaptcha_l1_future_timestamp',
+							'message'              => 'Verification failed: timing token is dated in the future.',
+						);
+					}
+
+					if ( $elapsed < self::MIN_SUBMIT_SECONDS ) {
+						return array(
+							'passed'               => false,
+							'degraded_cached_page' => false,
+							'code'                 => 'wpcaptcha_l1_too_fast',
+							'message'              => 'Verification failed: form submitted too quickly.',
+						);
+					}
+
+					if ( $elapsed > self::MAX_TOKEN_AGE_SECONDS ) {
+						// Cached page older than 24h: degrade gracefully without locking out the user.
+						$degraded_cached_page = true;
+					}
 				}
 			}
 
@@ -129,11 +166,19 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 			if (
 				! $degraded_cached_page
 				&& isset( $payload[ self::NONCE_FIELD ] )
-				&& '' !== trim( (string) $payload[ self::NONCE_FIELD ] )
 				&& function_exists( 'wp_verify_nonce' )
 			) {
+				if ( ! is_scalar( $payload[ self::NONCE_FIELD ] ) ) {
+					return array(
+						'passed'               => false,
+						'degraded_cached_page' => false,
+						'code'                 => 'wpcaptcha_l1_invalid_nonce',
+						'message'              => 'Verification failed: security nonce expired or invalid.',
+					);
+				}
+
 				$nonce_val = trim( (string) $payload[ self::NONCE_FIELD ] );
-				if ( ! wp_verify_nonce( $nonce_val, self::NONCE_ACTION ) ) {
+				if ( '' !== $nonce_val && ! wp_verify_nonce( $nonce_val, self::NONCE_ACTION ) ) {
 					return array(
 						'passed'               => false,
 						'degraded_cached_page' => false,

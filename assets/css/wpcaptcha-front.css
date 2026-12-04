@@ -7,7 +7,7 @@
   box-sizing: border-box;
   display: block;
   width: 100%;
-  margin: 12px 0;
+  margin: var(--wenpai-space-3, 12px) 0;
   padding: 0;
   background: var(--wpc-bg);
   color: var(--wpc-fg);
@@ -29,7 +29,7 @@
 
 .wpcaptcha-box.is-fallback .wpcaptcha-slot {
   border: 1px solid var(--wpc-border);
-  padding: 2px;
+  padding: var(--wenpai-space-0-5, 2px);
 }
 
 .wpcaptcha-box :focus-visible {
@@ -40,7 +40,7 @@
 .wpcaptcha-cf7-auto,
 .wpcaptcha-wpforms-field,
 .wpcaptcha-elementor-field {
-  margin-bottom: 12px;
+  margin-bottom: var(--wenpai-space-3, 12px);
   font-weight: 400;
 }
 

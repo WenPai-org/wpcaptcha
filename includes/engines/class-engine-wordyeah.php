@@ -15,6 +15,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 
 		const DEFAULT_VERIFY_URL          = 'https://captcha.wenpai.net/v1/siteverify';
 		const DEFAULT_FALLBACK_VERIFY_URL = 'https://captcha.wuyan.org/v1/siteverify';
+		const MAX_TOKEN_BYTES             = 16384;
 
 		/**
 		 * Options repository.
@@ -87,7 +88,32 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function verify( $token, array $context = array() ) {
-			$token = trim( (string) $token );
+			if ( ! is_scalar( $token ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'invalid_token',
+					'error_message'   => 'Invalid WordYeah verification token.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => '',
+				);
+			}
+
+			$raw_token = (string) $token;
+			if ( strlen( $raw_token ) > self::MAX_TOKEN_BYTES ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'token_too_large',
+					'error_message'   => 'WordYeah verification token exceeds maximum allowed size.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => '',
+				);
+			}
+
+			$token = trim( $raw_token );
 			if ( '' === $token ) {
 				return array(
 					'success'         => false,
@@ -129,6 +155,32 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		}
 
 		/**
+		 * Verify an HMAC-SHA256 signature in constant time.
+		 *
+		 * @param string $payload_json Raw JSON payload.
+		 * @param string $signature    Candidate hex signature.
+		 * @param string $secret       Optional secret override.
+		 * @return bool
+		 */
+		public function verify_signature( $payload_json, $signature, $secret = '' ) {
+			if ( ! is_scalar( $payload_json ) || ! is_scalar( $signature ) ) {
+				return false;
+			}
+
+			$secret = '' !== (string) $secret
+				? (string) $secret
+				: (string) $this->options->get( 'wordyeah_secret_key', '' );
+			$sig    = trim( (string) $signature );
+
+			if ( '' === $secret || '' === $sig ) {
+				return false;
+			}
+
+			$expected = hash_hmac( 'sha256', (string) $payload_json, $secret );
+			return hash_equals( $expected, $sig );
+		}
+
+		/**
 		 * {@inheritdoc}
 		 */
 		public function get_health_endpoints() {
@@ -138,6 +190,38 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			);
 
 			return array_values( array_unique( array_filter( $urls ) ) );
+		}
+
+		/**
+		 * Strip invalid UTF-8 bytes and ASCII control characters from a header value.
+		 *
+		 * @param string $value Raw header value.
+		 * @return string
+		 */
+		public static function sanitize_header_value( $value ) {
+			if ( ! is_scalar( $value ) ) {
+				return '';
+			}
+
+			$str = (string) $value;
+			if ( '' === $str ) {
+				return '';
+			}
+
+			if ( 1 !== preg_match( '//u', $str ) ) {
+				if ( function_exists( 'iconv' ) ) {
+					$clean = @iconv( 'UTF-8', 'UTF-8//IGNORE', $str );
+					$str   = false !== $clean ? $clean : '';
+				} elseif ( function_exists( 'wp_check_invalid_utf8' ) ) {
+					$str = (string) wp_check_invalid_utf8( $str, true );
+				} else {
+					$str = preg_replace( '/[^\x20-\x7E]/', '', $str );
+					$str = is_string( $str ) ? $str : '';
+				}
+			}
+
+			$str = preg_replace( '/[\x00-\x1F\x7F]+/', '', $str );
+			return is_string( $str ) ? trim( $str ) : '';
 		}
 
 		/**
@@ -152,7 +236,10 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$timeout  = (int) $this->options->get( 'server_timeout_sec', 3 );
 			$site_key = (string) $this->options->get( 'wordyeah_site_key', '' );
 			$secret   = (string) $this->options->get( 'wordyeah_secret_key', '' );
-			$action   = isset( $context['action'] ) ? (string) $context['action'] : 'default';
+			$action   = isset( $context['action'] ) ? self::sanitize_header_value( $context['action'] ) : 'default';
+			if ( '' === $action ) {
+				$action = 'default';
+			}
 
 			$payload = array(
 				'token'    => $token,
@@ -161,14 +248,27 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'action'   => $action,
 			);
 			$body_json = json_encode( $payload );
+			if ( ! is_string( $body_json ) || '' === $body_json ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'invalid_token_encoding',
+					'error_message'   => 'WordYeah verification token contains invalid UTF-8 encoding.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => '',
+				);
+			}
 
-			$headers = array(
+			$signature = '' !== $secret ? hash_hmac( 'sha256', $body_json, $secret ) : '';
+			$headers   = array(
 				'Content-Type' => 'application/json',
 				'Accept'       => 'application/json',
 			);
-			if ( '' !== $secret ) {
-				$headers['X-WordYeah-Signature'] = hash_hmac( 'sha256', (string) $body_json, $secret );
+			if ( '' !== $signature ) {
+				$headers['X-WordYeah-Signature'] = $signature;
 			}
+			$headers = self::sanitize_headers( $headers );
 
 			if ( ! function_exists( 'wp_remote_post' ) ) {
 				return array(
@@ -191,12 +291,14 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				)
 			);
 
+			$sensitive = array( $secret, $signature );
+
 			if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
 				return array(
 					'success'         => false,
 					'engine'          => $this->get_id(),
 					'error_code'      => 'upstream_timeout',
-					'error_message'   => $response->get_error_message(),
+					'error_message'   => self::redact_secrets( $response->get_error_message(), $sensitive ),
 					'transport_error' => true,
 					'http_status'     => 0,
 					'endpoint'        => $endpoint,
@@ -222,7 +324,23 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$raw_body = function_exists( 'wp_remote_retrieve_body' )
 				? (string) wp_remote_retrieve_body( $response )
 				: '';
-			$decoded  = json_decode( $raw_body, true );
+
+			if ( '' !== $secret ) {
+				$resp_sig = self::extract_response_signature( $response );
+				if ( '' !== $resp_sig && ! $this->verify_signature( $raw_body, $resp_sig, $secret ) ) {
+					return array(
+						'success'         => false,
+						'engine'          => $this->get_id(),
+						'error_code'      => 'invalid_response_signature',
+						'error_message'   => 'WordYeah upstream response signature is invalid.',
+						'transport_error' => false,
+						'http_status'     => $status,
+						'endpoint'        => $endpoint,
+					);
+				}
+			}
+
+			$decoded = json_decode( $raw_body, true );
 
 			if ( is_array( $decoded ) && ( ! empty( $decoded['success'] ) || ! empty( $decoded['verified'] ) ) ) {
 				return array(
@@ -237,7 +355,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			}
 
 			$err_msg = is_array( $decoded ) && ! empty( $decoded['error'] )
-				? (string) $decoded['error']
+				? self::redact_secrets( (string) $decoded['error'], $sensitive )
 				: 'WordYeah token verification failed.';
 
 			return array(
@@ -249,6 +367,69 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'http_status'     => $status,
 				'endpoint'        => $endpoint,
 			);
+		}
+
+		/**
+		 * Sanitize an associative array of HTTP headers.
+		 *
+		 * @param array $headers Raw headers.
+		 * @return array
+		 */
+		private static function sanitize_headers( array $headers ) {
+			$clean = array();
+			foreach ( $headers as $name => $value ) {
+				$safe_name = preg_replace( '/[^A-Za-z0-9\-]/', '', (string) $name );
+				if ( ! is_string( $safe_name ) || '' === $safe_name ) {
+					continue;
+				}
+				$clean[ $safe_name ] = self::sanitize_header_value( $value );
+			}
+
+			return $clean;
+		}
+
+		/**
+		 * Extract optional X-WordYeah-Signature header from an HTTP response.
+		 *
+		 * @param mixed $response WP HTTP response array.
+		 * @return string
+		 */
+		private static function extract_response_signature( $response ) {
+			if ( function_exists( 'wp_remote_retrieve_header' ) ) {
+				$sig = wp_remote_retrieve_header( $response, 'x-wordyeah-signature' );
+				if ( is_string( $sig ) && '' !== trim( $sig ) ) {
+					return self::sanitize_header_value( $sig );
+				}
+			}
+
+			if ( is_array( $response ) && isset( $response['headers'] ) && is_array( $response['headers'] ) ) {
+				foreach ( $response['headers'] as $key => $val ) {
+					if ( 'x-wordyeah-signature' === strtolower( (string) $key ) && is_scalar( $val ) ) {
+						return self::sanitize_header_value( $val );
+					}
+				}
+			}
+
+			return '';
+		}
+
+		/**
+		 * Redact sensitive strings from error messages before surfacing them.
+		 *
+		 * @param string $message Raw error message.
+		 * @param array  $secrets Sensitive values to scrub.
+		 * @return string
+		 */
+		private static function redact_secrets( $message, array $secrets ) {
+			$clean = (string) $message;
+			foreach ( $secrets as $secret ) {
+				$secret = (string) $secret;
+				if ( '' !== $secret && strlen( $secret ) >= 4 ) {
+					$clean = str_replace( $secret, '[REDACTED]', $clean );
+				}
+			}
+
+			return $clean;
 		}
 
 		/**
