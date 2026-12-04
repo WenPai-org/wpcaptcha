@@ -1,0 +1,52 @@
+/* WPCaptcha Frontend Container Styles (lightweight, host-theme friendly) */
+.wpcaptcha-box {
+  --wpc-border: rgba(128, 128, 138, 0.28);
+  --wpc-focus: #3858e9;
+  --wpc-bg: transparent;
+  --wpc-fg: inherit;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  padding: 0;
+  background: var(--wpc-bg);
+  color: var(--wpc-fg);
+  font-weight: 400;
+  line-height: 1.5;
+}
+
+.wpcaptcha-box *,
+.wpcaptcha-box *::before,
+.wpcaptcha-box *::after {
+  box-sizing: border-box;
+  font-weight: 400;
+}
+
+.wpcaptcha-slot {
+  min-height: 44px;
+  border-radius: 6px;
+}
+
+.wpcaptcha-box.is-fallback .wpcaptcha-slot {
+  border: 1px solid var(--wpc-border);
+  padding: 2px;
+}
+
+.wpcaptcha-box :focus-visible {
+  outline: 2px solid var(--wpc-focus);
+  outline-offset: 2px;
+}
+
+.wpcaptcha-cf7-auto,
+.wpcaptcha-wpforms-field,
+.wpcaptcha-elementor-field {
+  margin-bottom: 12px;
+  font-weight: 400;
+}
+
+@media (prefers-color-scheme: dark) {
+  .wpcaptcha-box {
+    --wpc-border: rgba(200, 210, 230, 0.24);
+    --wpc-focus: #6b8afd;
+  }
+}
