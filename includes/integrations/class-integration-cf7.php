@@ -99,7 +99,12 @@ class WPCaptcha_Integration_CF7 {
 		}
 
 		$name_esc = function_exists( 'esc_attr' ) ? esc_attr( $name ) : htmlspecialchars( $name, ENT_QUOTES, 'UTF-8' );
-		$widget   = $this->manager->render_widget( 'cf7' );
+		$widget   = $this->manager->render_widget(
+			array(
+				'scene'  => 'cf7',
+				'action' => 'cf7_submit',
+			)
+		);
 
 		if ( '' === $widget ) {
 			return '';
@@ -119,11 +124,21 @@ class WPCaptcha_Integration_CF7 {
 			return $html;
 		}
 
-		if ( false !== strpos( $html, 'wpcaptcha-box' ) || false !== strpos( $html, 'wpcaptcha_context' ) ) {
+		if (
+			false !== strpos( $html, 'wpcaptcha-box' )
+			|| false !== strpos( $html, 'wpcaptcha-container' )
+			|| false !== strpos( $html, 'wpcaptcha-widget' )
+			|| false !== strpos( $html, 'wpcaptcha_context' )
+		) {
 			return $html;
 		}
 
-		$widget = $this->manager->render_widget( 'cf7' );
+		$widget = $this->manager->render_widget(
+			array(
+				'scene'  => 'cf7',
+				'action' => 'cf7_submit',
+			)
+		);
 		if ( '' === $widget ) {
 			return $html;
 		}
@@ -158,7 +173,12 @@ class WPCaptcha_Integration_CF7 {
 			return $result;
 		}
 
-		$check = $this->manager->verify_request( 'cf7' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'cf7',
+				'action' => 'cf7_submit',
+			)
+		);
 		if ( true === $check ) {
 			return $result;
 		}

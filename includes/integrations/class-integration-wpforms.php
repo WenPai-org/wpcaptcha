@@ -63,7 +63,13 @@ class WPCaptcha_Integration_WPForms {
 			return;
 		}
 
-		$widget = $this->manager->render_widget( 'wpforms', array( 'form_data' => $form_data ) );
+		$widget = $this->manager->render_widget(
+			array(
+				'scene'     => 'wpforms',
+				'action'    => 'wpforms_submit',
+				'form_data' => $form_data,
+			)
+		);
 		if ( '' === $widget ) {
 			return;
 		}
@@ -84,7 +90,13 @@ class WPCaptcha_Integration_WPForms {
 			return;
 		}
 
-		$check = $this->manager->verify_request( 'wpforms' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'     => 'wpforms',
+				'action'    => 'wpforms_submit',
+				'form_data' => $form_data,
+			)
+		);
 		if ( true === $check ) {
 			return;
 		}

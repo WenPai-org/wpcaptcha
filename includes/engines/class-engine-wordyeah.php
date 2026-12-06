@@ -17,6 +17,8 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		const DEFAULT_VERIFY_URL          = 'https://captcha.wenpai.net/v1/siteverify';
 		const DEFAULT_FALLBACK_VERIFY_URL = 'https://captcha.wuyan.org/v1/siteverify';
 		const MAX_TOKEN_BYTES             = 16384;
+		const MAX_SIGNATURE_AGENT_BYTES   = 2048;
+		const MAX_ACTION_LENGTH           = 64;
 		const AGENT_PASSPORT_PREFIX       = 'wy_ap_v1.';
 
 		/**
@@ -73,17 +75,75 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$fallback_endpoint = (string) $this->options->get( 'wordyeah_fallback_endpoint', '' );
 			$widget_url        = (string) $this->options->get( 'wordyeah_widget_url', '' );
 			$timeout_ms        = (int) $this->options->get( 'client_timeout_ms', 3500 );
-			$action            = isset( $args['action'] ) ? (string) $args['action'] : 'default';
+			$action            = self::extract_action( $args );
+			$action_attr       = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
 
 			return sprintf(
-				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-timeout-ms="%d" data-action="%s"></div>',
+				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-timeout-ms="%d"%s></div>',
 				self::esc_attr_safe( $site_key ),
 				self::esc_attr_safe( $endpoint ),
 				self::esc_attr_safe( $fallback_endpoint ),
 				self::esc_attr_safe( $widget_url ),
 				$timeout_ms,
-				self::esc_attr_safe( $action )
+				$action_attr
 			);
+		}
+
+		/**
+		 * Sanitize a semantic action identifier (retains [a-zA-Z0-9._:-], max 64 chars).
+		 *
+		 * @param mixed $value Raw action string.
+		 * @return string
+		 */
+		public static function sanitize_action( $value ) {
+			if ( ! is_scalar( $value ) ) {
+				return '';
+			}
+
+			$clean = preg_replace( '/[^a-zA-Z0-9._:-]/', '', trim( (string) $value ) );
+			if ( ! is_string( $clean ) || '' === $clean ) {
+				return '';
+			}
+
+			return substr( $clean, 0, self::MAX_ACTION_LENGTH );
+		}
+
+		/**
+		 * Extract normalized semantic action from context (prefers action over scene).
+		 *
+		 * @param array $context Rendering or verification context.
+		 * @return string
+		 */
+		public static function extract_action( array $context = array() ) {
+			foreach ( array( 'action', 'scene' ) as $key ) {
+				if ( isset( $context[ $key ] ) && is_scalar( $context[ $key ] ) ) {
+					$sanitized = self::sanitize_action( $context[ $key ] );
+					if ( '' !== $sanitized ) {
+						return $sanitized;
+					}
+				}
+			}
+
+			return '';
+		}
+
+		/**
+		 * Sanitize and bound RFC 9421 federated Signature-Agent header value.
+		 *
+		 * @param mixed $value Raw header value.
+		 * @return string
+		 */
+		public static function sanitize_signature_agent( $value ) {
+			$clean = self::sanitize_header_value( $value );
+			if ( '' === $clean ) {
+				return '';
+			}
+
+			if ( strlen( $clean ) > self::MAX_SIGNATURE_AGENT_BYTES ) {
+				$clean = trim( substr( $clean, 0, self::MAX_SIGNATURE_AGENT_BYTES ) );
+			}
+
+			return $clean;
 		}
 
 		/**
@@ -191,6 +251,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$raw_pass      = null;
 			$raw_sig_input = null;
 			$raw_sig       = null;
+			$raw_sig_agent = null;
 
 			if ( isset( $context['headers'] ) && is_array( $context['headers'] ) ) {
 				foreach ( $context['headers'] as $key => $val ) {
@@ -207,6 +268,8 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 						$raw_sig_input = (string) $val;
 					} elseif ( 'signature' === $norm ) {
 						$raw_sig = (string) $val;
+					} elseif ( 'signature-agent' === $norm ) {
+						$raw_sig_agent = (string) $val;
 					}
 				}
 			}
@@ -221,14 +284,19 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			if ( null === $raw_sig && isset( $server['HTTP_SIGNATURE'] ) && is_scalar( $server['HTTP_SIGNATURE'] ) ) {
 				$raw_sig = (string) $server['HTTP_SIGNATURE'];
 			}
+			if ( null === $raw_sig_agent && isset( $server['HTTP_SIGNATURE_AGENT'] ) && is_scalar( $server['HTTP_SIGNATURE_AGENT'] ) ) {
+				$raw_sig_agent = (string) $server['HTTP_SIGNATURE_AGENT'];
+			}
 
 			$oversized = ( null !== $raw_pass && strlen( $raw_pass ) > self::MAX_TOKEN_BYTES )
 				|| ( null !== $raw_sig_input && strlen( $raw_sig_input ) > self::MAX_TOKEN_BYTES )
-				|| ( null !== $raw_sig && strlen( $raw_sig ) > self::MAX_TOKEN_BYTES );
+				|| ( null !== $raw_sig && strlen( $raw_sig ) > self::MAX_TOKEN_BYTES )
+				|| ( null !== $raw_sig_agent && strlen( $raw_sig_agent ) > self::MAX_TOKEN_BYTES );
 
 			$agent_pass = null !== $raw_pass && ! $oversized ? self::sanitize_header_value( $raw_pass ) : '';
 			$sig_input  = null !== $raw_sig_input && ! $oversized ? self::sanitize_header_value( $raw_sig_input ) : '';
 			$sig        = null !== $raw_sig && ! $oversized ? self::sanitize_header_value( $raw_sig ) : '';
+			$sig_agent  = null !== $raw_sig_agent && ! $oversized ? self::sanitize_signature_agent( $raw_sig_agent ) : '';
 
 			$has_passport = '' !== $agent_pass && 0 === strpos( $agent_pass, self::AGENT_PASSPORT_PREFIX );
 			$has_rfc9421  = '' !== $sig_input && '' !== $sig;
@@ -237,6 +305,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'agent_pass'      => $agent_pass,
 				'signature_input' => $sig_input,
 				'signature'       => $sig,
+				'signature_agent' => $sig_agent,
 				'has_passport'    => $has_passport,
 				'has_rfc9421'     => $has_rfc9421,
 				'has_agent_auth'  => ( $has_passport || $has_rfc9421 ),
@@ -324,22 +393,22 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		 * @return array
 		 */
 		private function post_verify( $endpoint, $token, array $context, array $agent_headers = array() ) {
-			$timeout  = (int) $this->options->get( 'server_timeout_sec', 3 );
-			$site_key = (string) $this->options->get( 'wordyeah_site_key', '' );
-			$secret   = (string) $this->options->get( 'wordyeah_secret_key', '' );
-			$provider = self::sanitize_header_value( (string) $this->options->get( 'wordyeah_provider', '' ) );
-			$action   = isset( $context['action'] ) ? self::sanitize_header_value( $context['action'] ) : 'default';
-			if ( '' === $action ) {
-				$action = 'default';
-			}
+			$timeout         = (int) $this->options->get( 'server_timeout_sec', 3 );
+			$site_key        = (string) $this->options->get( 'wordyeah_site_key', '' );
+			$secret          = (string) $this->options->get( 'wordyeah_secret_key', '' );
+			$provider        = self::sanitize_header_value( (string) $this->options->get( 'wordyeah_provider', '' ) );
+			$expected_action = self::extract_action( $context );
 
 			$payload = array(
 				'token'    => $token,
 				'site_key' => $site_key,
 				'sitekey'  => $site_key,
 				'secret'   => $secret,
-				'action'   => $action,
 			);
+			if ( '' !== $expected_action ) {
+				$payload['expected_action'] = $expected_action;
+				$payload['action']          = $expected_action;
+			}
 			if ( '' !== $provider ) {
 				$payload['provider'] = $provider;
 			}
@@ -370,6 +439,9 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			if ( ! empty( $agent_headers['has_rfc9421'] ) ) {
 				$headers['Signature-Input'] = (string) $agent_headers['signature_input'];
 				$headers['Signature']       = (string) $agent_headers['signature'];
+			}
+			if ( ! empty( $agent_headers['signature_agent'] ) ) {
+				$headers['Signature-Agent'] = (string) $agent_headers['signature_agent'];
 			}
 			$headers = self::sanitize_headers( $headers );
 

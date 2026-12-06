@@ -181,7 +181,12 @@ function wpcf7_add_form_tag( $tag, $callback, $features = array() ) {
 }
 
 /* Decoupled public API stubs (simulating Lane 1 public contract) */
+$GLOBALS['mock_verify_calls'] = array();
 function wpcaptcha_verify_token( $token, $context = '' ) {
+	$GLOBALS['mock_verify_calls'][] = array(
+		'token'   => $token,
+		'context' => $context,
+	);
 	return $GLOBALS['mock_verify_response'];
 }
 
@@ -221,6 +226,7 @@ function reset_env() {
 	$GLOBALS['wc_notices']           = array();
 	$GLOBALS['wpcf7_tags']           = array();
 	$GLOBALS['mock_verify_response'] = true;
+	$GLOBALS['mock_verify_calls']    = array();
 	$_POST                           = array();
 	$_GET                            = array();
 }
@@ -430,6 +436,136 @@ assert_true( strpos( $js_code, 'wpcaptcha:fallback' ) !== false, 'Guard JS dispa
 preg_match_all( '/font-weight\s*:\s*([^;]+)/i', $css_code, $fw_matches );
 $all_fw_400 = ! empty( $fw_matches[1] ) && count( array_filter( $fw_matches[1], function ( $v ) { return '400' !== trim( $v ); } ) ) === 0;
 assert_true( $all_fw_400, 'Front CSS strictly enforces font-weight: 400' );
+
+/* -------------------------------------------------------------------------
+ * 9. Wave 3C: Canonical Semantic action Binding Across All Integrations
+ * ------------------------------------------------------------------------- */
+reset_env();
+$mgr  = new WPCaptcha_Integration_Manager( array() );
+$core = new WPCaptcha_Integration_WP_Core( $mgr );
+$woo  = new WPCaptcha_Integration_WooCommerce( $mgr );
+$cf7  = new WPCaptcha_Integration_CF7( $mgr );
+$wpf  = new WPCaptcha_Integration_WPForms( $mgr );
+$elem = new WPCaptcha_Integration_Elementor( $mgr );
+
+$GLOBALS['mock_verify_response'] = true;
+
+// 9.1 WordPress Core: wp_login, wp_register, wp_lostpassword, wp_comment (preserving wp_comments scene).
+ob_start();
+$core->render_login();
+$login_html = ob_get_clean();
+assert_true( strpos( $login_html, 'data-action="wp_login"' ) !== false, 'WP Login renders data-action="wp_login"' );
+$GLOBALS['mock_verify_calls'] = array();
+$core->verify_login( (object) array( 'ID' => 1 ), 'alice', 'pw' );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'wp_login' === $last_ctx['action'] && 'wp_login' === $last_ctx['scene'], 'WP Login verify passes action=wp_login and scene=wp_login' );
+
+ob_start();
+$core->render_register();
+$reg_html = ob_get_clean();
+assert_true( strpos( $reg_html, 'data-action="wp_register"' ) !== false, 'WP Register renders data-action="wp_register"' );
+$GLOBALS['mock_verify_calls'] = array();
+$core->verify_register( new WP_Error(), 'bob', 'bob@example.com' );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'wp_register' === $last_ctx['action'] && 'wp_register' === $last_ctx['scene'], 'WP Register verify passes action=wp_register and scene=wp_register' );
+
+ob_start();
+$core->render_lostpassword();
+$lp_html = ob_get_clean();
+assert_true( strpos( $lp_html, 'data-action="wp_lostpassword"' ) !== false, 'WP Lost Password renders data-action="wp_lostpassword"' );
+$GLOBALS['mock_verify_calls'] = array();
+$core->verify_lostpassword( new WP_Error(), false );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'wp_lostpassword' === $last_ctx['action'] && 'wp_lostpassword' === $last_ctx['scene'], 'WP Lost Password verify passes action=wp_lostpassword and scene=wp_lostpassword' );
+
+ob_start();
+$core->render_comment();
+$cmt_html = ob_get_clean();
+assert_true( strpos( $cmt_html, 'data-action="wp_comment"' ) !== false && strpos( $cmt_html, 'data-context="wp_comments"' ) !== false, 'WP Comment renders data-action="wp_comment" and preserves data-context="wp_comments"' );
+$GLOBALS['mock_verify_calls'] = array();
+$core->verify_comment( array( 'comment_content' => 'Hi', 'comment_type' => 'comment' ) );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'wp_comment' === $last_ctx['action'] && 'wp_comments' === $last_ctx['scene'], 'WP Comment verify passes action=wp_comment and preserves scene=wp_comments' );
+
+// 9.2 WooCommerce: woo_login, woo_register, woo_lostpassword, woo_checkout.
+ob_start();
+$woo->render_login();
+$woo_login_html = ob_get_clean();
+assert_true( strpos( $woo_login_html, 'data-action="woo_login"' ) !== false, 'WooCommerce Login renders data-action="woo_login"' );
+$GLOBALS['mock_verify_calls'] = array();
+$woo->verify_login( new WP_Error(), 'u', 'p' );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'woo_login' === $last_ctx['action'] && 'woocommerce_login' === $last_ctx['scene'], 'WooCommerce Login verify passes action=woo_login and scene=woocommerce_login' );
+
+ob_start();
+$woo->render_register();
+$woo_reg_html = ob_get_clean();
+assert_true( strpos( $woo_reg_html, 'data-action="woo_register"' ) !== false, 'WooCommerce Register renders data-action="woo_register"' );
+$GLOBALS['mock_verify_calls'] = array();
+$woo->verify_register( new WP_Error(), 'u', 'p', 'e@example.com' );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'woo_register' === $last_ctx['action'] && 'woocommerce_register' === $last_ctx['scene'], 'WooCommerce Register verify passes action=woo_register and scene=woocommerce_register' );
+
+ob_start();
+$woo->render_lostpassword();
+$woo_lp_html = ob_get_clean();
+assert_true( strpos( $woo_lp_html, 'data-action="woo_lostpassword"' ) !== false, 'WooCommerce Lost Password renders data-action="woo_lostpassword"' );
+$_POST['wc_reset_password']   = 'true';
+$GLOBALS['mock_verify_calls'] = array();
+$woo->verify_lostpassword( new WP_Error(), false );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'woo_lostpassword' === $last_ctx['action'] && 'woocommerce_lostpassword' === $last_ctx['scene'], 'WooCommerce Lost Password verify passes action=woo_lostpassword and scene=woocommerce_lostpassword' );
+unset( $_POST['wc_reset_password'] );
+
+ob_start();
+$woo->render_checkout();
+$woo_chk_html = ob_get_clean();
+assert_true( strpos( $woo_chk_html, 'data-action="woo_checkout"' ) !== false, 'WooCommerce Checkout renders data-action="woo_checkout"' );
+$GLOBALS['mock_verify_calls'] = array();
+$woo->verify_checkout();
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'woo_checkout' === $last_ctx['action'] && 'woocommerce_checkout' === $last_ctx['scene'], 'WooCommerce Checkout verify passes action=woo_checkout and scene=woocommerce_checkout' );
+
+// 9.3 Contact Form 7: cf7_submit.
+$cf7_tag_html  = $cf7->render_form_tag( array( 'name' => 'wpcaptcha' ) );
+$cf7_auto_html = $cf7->maybe_auto_inject( '<p><input type="submit" value="Send" /></p>' );
+assert_true( strpos( $cf7_tag_html, 'data-action="cf7_submit"' ) !== false && strpos( $cf7_auto_html, 'data-action="cf7_submit"' ) !== false, 'CF7 tag and auto-inject render data-action="cf7_submit"' );
+$GLOBALS['mock_verify_calls'] = array();
+$cf7->verify_submission( new stdClass(), array( (object) array( 'basetype' => 'wpcaptcha', 'name' => 'wpcaptcha' ) ) );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'cf7_submit' === $last_ctx['action'] && 'cf7' === $last_ctx['scene'], 'CF7 verify passes action=cf7_submit and scene=cf7' );
+
+// 9.4 WPForms: wpforms_submit.
+ob_start();
+$wpf->render_widget( array( 'id' => 88 ) );
+$wpf_html = ob_get_clean();
+assert_true( strpos( $wpf_html, 'data-action="wpforms_submit"' ) !== false, 'WPForms renders data-action="wpforms_submit"' );
+$GLOBALS['mock_verify_calls'] = array();
+$wpf->verify_submission( array(), array(), array( 'id' => 88 ) );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'wpforms_submit' === $last_ctx['action'] && 'wpforms' === $last_ctx['scene'], 'WPForms verify passes action=wpforms_submit and scene=wpforms' );
+
+// 9.5 Elementor Forms: elementor_form.
+$el_widget_stub = new class {
+	public function get_name() { return 'form'; }
+};
+$el_inj_html = $elem->inject_widget( '<form class="elementor-form"><div class="elementor-field-type-submit"><button type="submit">Send</button></div></form>', $el_widget_stub );
+assert_true( strpos( $el_inj_html, 'data-action="elementor_form"' ) !== false, 'Elementor Form renders data-action="elementor_form"' );
+$GLOBALS['mock_verify_calls'] = array();
+$elem->verify_submission( new stdClass(), new stdClass() );
+$last_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $last_ctx ) && 'elementor_form' === $last_ctx['action'] && 'elementor' === $last_ctx['scene'], 'Elementor Form verify passes action=elementor_form and scene=elementor' );
+
+// 9.6 Sanitization and empty-action backward compatibility in Integration Manager.
+$sanitized_box = $mgr->render_widget( array( 'action' => 'wp_login"><svg/onload=1>' ) );
+assert_true( strpos( $sanitized_box, 'data-action="wp_loginsvgonload1"' ) !== false, 'Integration Manager strips unsafe characters from data-action' );
+
+$empty_box = $mgr->render_widget( '' );
+assert_true( strpos( $empty_box, 'data-action=' ) === false, 'Integration Manager omits data-action when context is empty' );
+$GLOBALS['mock_verify_calls'] = array();
+$mgr->verify_request( '' );
+$empty_ctx = $GLOBALS['mock_verify_calls'][0]['context'];
+assert_true( is_array( $empty_ctx ) && ! isset( $empty_ctx['action'] ), 'Integration Manager omits action key when context is empty' );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

@@ -67,7 +67,12 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_login() {
-		echo $this->manager->render_widget( 'wp_login' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'wp_login',
+				'action' => 'wp_login',
+			)
+		);
 	}
 
 	/**
@@ -95,7 +100,12 @@ class WPCaptcha_Integration_WP_Core {
 			return $user;
 		}
 
-		$check = $this->manager->verify_request( 'wp_login' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'wp_login',
+				'action' => 'wp_login',
+			)
+		);
 		if ( true === $check ) {
 			return $user;
 		}
@@ -112,7 +122,12 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_register() {
-		echo $this->manager->render_widget( 'wp_register' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'wp_register',
+				'action' => 'wp_register',
+			)
+		);
 	}
 
 	/**
@@ -124,7 +139,12 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return WP_Error
 	 */
 	public function verify_register( $errors, $sanitized_user_login, $user_email ) {
-		$check = $this->manager->verify_request( 'wp_register' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'wp_register',
+				'action' => 'wp_register',
+			)
+		);
 		if ( true !== $check && is_object( $errors ) && method_exists( $errors, 'add' ) ) {
 			$errors->add( 'wpcaptcha_register_failed', $this->manager->get_error_message( $check ) );
 		}
@@ -137,7 +157,12 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_lostpassword() {
-		echo $this->manager->render_widget( 'wp_lostpassword' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'wp_lostpassword',
+				'action' => 'wp_lostpassword',
+			)
+		);
 	}
 
 	/**
@@ -153,7 +178,12 @@ class WPCaptcha_Integration_WP_Core {
 			return;
 		}
 
-		$check = $this->manager->verify_request( 'wp_lostpassword' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'wp_lostpassword',
+				'action' => 'wp_lostpassword',
+			)
+		);
 		if ( true !== $check && is_object( $errors ) && method_exists( $errors, 'add' ) ) {
 			$errors->add( 'wpcaptcha_lostpassword_failed', $this->manager->get_error_message( $check ) );
 		}
@@ -165,7 +195,12 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_comment() {
-		echo $this->manager->render_widget( 'wp_comments' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'wp_comments',
+				'action' => 'wp_comment',
+			)
+		);
 	}
 
 	/**
@@ -179,7 +214,12 @@ class WPCaptcha_Integration_WP_Core {
 			return $commentdata;
 		}
 
-		$check = $this->manager->verify_request( 'wp_comments' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'wp_comments',
+				'action' => 'wp_comment',
+			)
+		);
 		if ( true === $check ) {
 			return $commentdata;
 		}

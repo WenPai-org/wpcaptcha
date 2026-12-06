@@ -71,7 +71,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_login() {
-		echo $this->manager->render_widget( 'woocommerce_login' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'woocommerce_login',
+				'action' => 'woo_login',
+			)
+		);
 	}
 
 	/**
@@ -83,7 +88,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return WP_Error
 	 */
 	public function verify_login( $validation_error, $username = '', $password = '' ) {
-		$check = $this->manager->verify_request( 'woocommerce_login' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'woocommerce_login',
+				'action' => 'woo_login',
+			)
+		);
 		if ( true !== $check && is_object( $validation_error ) && method_exists( $validation_error, 'add' ) ) {
 			$validation_error->add( 'wpcaptcha_woo_login_failed', $this->manager->get_error_message( $check ) );
 		}
@@ -96,7 +106,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_register() {
-		echo $this->manager->render_widget( 'woocommerce_register' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'woocommerce_register',
+				'action' => 'woo_register',
+			)
+		);
 	}
 
 	/**
@@ -109,7 +124,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return WP_Error
 	 */
 	public function verify_register( $validation_error, $username = '', $password = '', $email = '' ) {
-		$check = $this->manager->verify_request( 'woocommerce_register' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'woocommerce_register',
+				'action' => 'woo_register',
+			)
+		);
 		if ( true !== $check && is_object( $validation_error ) && method_exists( $validation_error, 'add' ) ) {
 			$validation_error->add( 'wpcaptcha_woo_register_failed', $this->manager->get_error_message( $check ) );
 		}
@@ -122,7 +142,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_lostpassword() {
-		echo $this->manager->render_widget( 'woocommerce_lostpassword' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'woocommerce_lostpassword',
+				'action' => 'woo_lostpassword',
+			)
+		);
 	}
 
 	/**
@@ -137,7 +162,12 @@ class WPCaptcha_Integration_WooCommerce {
 			return;
 		}
 
-		$check = $this->manager->verify_request( 'woocommerce_lostpassword' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'woocommerce_lostpassword',
+				'action' => 'woo_lostpassword',
+			)
+		);
 		if ( true !== $check && is_object( $errors ) && method_exists( $errors, 'add' ) ) {
 			$errors->add( 'wpcaptcha_woo_lostpassword_failed', $this->manager->get_error_message( $check ) );
 		}
@@ -149,7 +179,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_checkout() {
-		echo $this->manager->render_widget( 'woocommerce_checkout' );
+		echo $this->manager->render_widget(
+			array(
+				'scene'  => 'woocommerce_checkout',
+				'action' => 'woo_checkout',
+			)
+		);
 	}
 
 	/**
@@ -158,7 +193,12 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function verify_checkout() {
-		$check = $this->manager->verify_request( 'woocommerce_checkout' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'woocommerce_checkout',
+				'action' => 'woo_checkout',
+			)
+		);
 		if ( true === $check ) {
 			return;
 		}

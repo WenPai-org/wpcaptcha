@@ -98,11 +98,20 @@ class WPCaptcha_Integration_Elementor {
 			return $content;
 		}
 
-		if ( false !== strpos( $content, 'wpcaptcha-box' ) ) {
+		if (
+			false !== strpos( $content, 'wpcaptcha-box' )
+			|| false !== strpos( $content, 'wpcaptcha-container' )
+			|| false !== strpos( $content, 'wpcaptcha-widget' )
+		) {
 			return $content;
 		}
 
-		$widget_html = $this->manager->render_widget( 'elementor' );
+		$widget_html = $this->manager->render_widget(
+			array(
+				'scene'  => 'elementor',
+				'action' => 'elementor_form',
+			)
+		);
 		if ( '' === $widget_html ) {
 			return $content;
 		}
@@ -133,7 +142,12 @@ class WPCaptcha_Integration_Elementor {
 	 * @return void
 	 */
 	public function verify_submission( $record, $ajax_handler ) {
-		$check = $this->manager->verify_request( 'elementor' );
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'elementor',
+				'action' => 'elementor_form',
+			)
+		);
 		if ( true === $check ) {
 			return;
 		}

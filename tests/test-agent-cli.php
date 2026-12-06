@@ -188,7 +188,12 @@ function reset_agent_cli_mocks() {
 	$GLOBALS['wp_cli_successes']     = array();
 	$GLOBALS['wp_cli_errors']        = array();
 	$_POST                           = array();
-	unset( $_SERVER['HTTP_X_WORDYEAH_AGENT_PASS'], $_SERVER['HTTP_SIGNATURE_INPUT'], $_SERVER['HTTP_SIGNATURE'] );
+	unset(
+		$_SERVER['HTTP_X_WORDYEAH_AGENT_PASS'],
+		$_SERVER['HTTP_SIGNATURE_INPUT'],
+		$_SERVER['HTTP_SIGNATURE'],
+		$_SERVER['HTTP_SIGNATURE_AGENT']
+	);
 }
 
 function ag_assert_true( $cond, $label ) {
@@ -687,6 +692,223 @@ $denied_res = WPCaptcha_Abilities::execute_configure_wordyeah( array(
 ) );
 ag_assert_same( false, $denied_res['ok'], 'G6.7 execute_configure_wordyeah enforces manage_options capability' );
 ag_assert_same( 'forbidden', $denied_res['error_code'], 'G6.8 Unauthorized call returns error_code=forbidden' );
+
+// -----------------------------------------------------------------------------
+// Section 7: Wave 3C Semantic action Binding & Federated RFC 9421 Signature-Agent.
+// -----------------------------------------------------------------------------
+reset_agent_cli_mocks();
+$plugin->options->update( array(
+	'primary_engine'      => 'wordyeah',
+	'wordyeah_site_key'   => 'wy_pk_wave3c_01',
+	'wordyeah_secret_key' => 'wy_sk_wave3c_secret_1122334455',
+	'wordyeah_endpoint'   => 'https://captcha.wenpai.net/v1/public/challenge/issue',
+) );
+
+// 7.1 Widget data-action output, priority (action > scene), charset filtering, max 64 chars, and empty omission.
+$html_login = wpcaptcha_render_widget( array( 'action' => 'wp_login' ) );
+ag_assert_true(
+	false !== strpos( $html_login, 'data-action="wp_login"' ),
+	'G7.1 WordYeah widget outputs data-action="wp_login"'
+);
+
+$html_woo = wpcaptcha_render_widget( array(
+	'scene'  => 'woocommerce_checkout',
+	'action' => 'woo_checkout',
+) );
+ag_assert_true(
+	false !== strpos( $html_woo, 'data-action="woo_checkout"' ),
+	'G7.2 WordYeah widget prefers action over scene (woo_checkout)'
+);
+
+$html_scene_fallback = wpcaptcha_render_widget( array( 'scene' => 'cf7_submit' ) );
+ag_assert_true(
+	false !== strpos( $html_scene_fallback, 'data-action="cf7_submit"' ),
+	'G7.3 WordYeah widget falls back to scene when action is absent'
+);
+
+$dirty_action = 'wp_login"><script>alert(1)</script> ' . str_repeat( 'z', 80 );
+$html_dirty   = wpcaptcha_render_widget( array( 'action' => $dirty_action ) );
+preg_match( '/data-action="([^"]*)"/', $html_dirty, $act_match );
+$rendered_act = isset( $act_match[1] ) ? $act_match[1] : '';
+ag_assert_same( 64, strlen( $rendered_act ), 'G7.4 Sanitized data-action is capped at 64 characters' );
+ag_assert_same(
+	1,
+	preg_match( '/^[a-zA-Z0-9._:-]{1,64}$/', $rendered_act ),
+	'G7.5 Sanitized data-action strictly retains [a-zA-Z0-9._:-]'
+);
+
+$html_allowed_punct = wpcaptcha_render_widget( array( 'action' => 'order:pay-v1.2_fast' ) );
+ag_assert_true(
+	false !== strpos( $html_allowed_punct, 'data-action="order:pay-v1.2_fast"' ),
+	'G7.6 WordYeah widget preserves allowed [._:-] action characters'
+);
+
+$html_no_action = wpcaptcha_render_widget();
+ag_assert_true(
+	false === strpos( $html_no_action, 'data-action=' ),
+	'G7.7 WordYeah widget omits data-action when neither action nor scene is set'
+);
+
+$html_invalid_only = wpcaptcha_render_widget( array( 'action' => '   $$$@@@   ' ) );
+ag_assert_true(
+	false === strpos( $html_invalid_only, 'data-action=' ),
+	'G7.8 WordYeah widget omits data-action when action sanitizes to empty'
+);
+
+// 7.2 /v1/siteverify expected_action payload & legacy empty-action backward compatibility.
+$GLOBALS['wp_mock_http_log'] = array();
+$GLOBALS['wp_mock_http_fn']  = function () {
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => json_encode( array( 'success' => true ) ),
+	);
+};
+
+$ok_act = wpcaptcha_verify_token( 'wy_tok_login_01', array( 'action' => 'wp_login' ) );
+ag_assert_same( true, $ok_act, 'G7.9 Verify with action=wp_login succeeds' );
+$body_act = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+ag_assert_same( 'wp_login', $body_act['expected_action'], 'G7.10 /v1/siteverify body includes expected_action=wp_login' );
+
+$GLOBALS['wp_mock_http_log'] = array();
+$ok_scene = wpcaptcha_verify_token( 'wy_tok_woo_01', array(
+	'scene'  => 'woocommerce_checkout',
+	'action' => 'woo_checkout',
+) );
+ag_assert_same( true, $ok_scene, 'G7.11 Verify with scene+action succeeds' );
+$body_scene = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+ag_assert_same( 'woo_checkout', $body_scene['expected_action'], 'G7.12 /v1/siteverify expected_action prioritizes action over scene' );
+
+$GLOBALS['wp_mock_http_log'] = array();
+$ok_scene_only = wpcaptcha_verify_token( 'wy_tok_scene_only', array( 'scene' => 'wpforms_submit' ) );
+ag_assert_same( true, $ok_scene_only, 'G7.13 Verify with scene fallback succeeds' );
+$body_scene_only = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+ag_assert_same( 'wpforms_submit', $body_scene_only['expected_action'], 'G7.14 /v1/siteverify expected_action falls back to scene' );
+
+$GLOBALS['wp_mock_http_log'] = array();
+$ok_legacy = wpcaptcha_verify_token( 'wy_tok_legacy_no_action' );
+ag_assert_same( true, $ok_legacy, 'G7.15 Legacy verify without action succeeds' );
+$body_legacy = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+ag_assert_true(
+	! array_key_exists( 'expected_action', $body_legacy ) && ! array_key_exists( 'action', $body_legacy ),
+	'G7.16 Legacy verify omits expected_action and action when context has neither'
+);
+
+// End-to-end Integration Manager -> Interop -> Engine Manager -> WordYeah check
+// (disable WP_CLI auto-bypass via wpcaptcha_bypass_request filter to simulate HTTP form flow).
+if ( null !== $plugin->integration_manager ) {
+	add_filter(
+		'wpcaptcha_bypass_request',
+		function () {
+			return false;
+		},
+		10,
+		2
+	);
+	$GLOBALS['wp_mock_http_log'] = array();
+	$e2e_html = $plugin->integration_manager->render_widget( array(
+		'scene'  => 'wp_comments',
+		'action' => 'wp_comment',
+	) );
+	ag_assert_true(
+		false !== strpos( $e2e_html, 'data-action="wp_comment"' ),
+		'G7.17 Integration Manager + Engine Manager renders data-action="wp_comment"'
+	);
+
+	$e2e_ver = $plugin->integration_manager->verify_request(
+		array(
+			'scene'  => 'wp_comments',
+			'action' => 'wp_comment',
+		),
+		'wy_tok_comment_e2e'
+	);
+	ag_assert_same( true, $e2e_ver, 'G7.18 Integration Manager + Engine Manager verify_request succeeds' );
+	$body_e2e = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+	ag_assert_same( 'wp_comment', $body_e2e['expected_action'], 'G7.19 Integration Manager forwards expected_action=wp_comment to /v1/siteverify' );
+}
+
+// 7.3 Federated RFC 9421 Signature-Agent header passthrough & CRLF injection sanitization.
+reset_agent_cli_mocks();
+$plugin->options->update( array(
+	'primary_engine'      => 'wordyeah',
+	'wordyeah_site_key'   => 'wy_pk_fed_rfc9421',
+	'wordyeah_secret_key' => 'wy_sk_fed_rfc9421_secret_667788',
+) );
+
+$fed_sig_input = 'sig1=("@method" "@authority" "@path");created=1796520000;keyid="fed_ed25519_k1";alg="ed25519"';
+$fed_sig_val   = 'sig1=:ZmVkZXJhdGVkX3JmYzk0MjFfc2lnbmF0dXJlX2J5dGVz:;';
+$fed_sig_agent = '"https://agent-dir.example.com"';
+
+$GLOBALS['wp_mock_http_fn'] = function () {
+	return array(
+		'response' => array( 'code' => 200 ),
+		'body'     => json_encode( array(
+			'success'        => true,
+			'principal_type' => 'verified_agent',
+			'agent_id'       => 'https://agent-dir.example.com',
+			'auth_method'    => 'rfc9421_federated',
+		) ),
+	);
+};
+
+$fed_res = $plugin->engine_manager->verify( '', array(
+	'action'  => 'woo_checkout',
+	'headers' => array(
+		'Signature-Input' => $fed_sig_input,
+		'Signature'       => $fed_sig_val,
+		'Signature-Agent' => $fed_sig_agent,
+	),
+) );
+ag_assert_same( true, $fed_res['success'], 'G7.20 Federated RFC 9421 empty-token verify succeeds' );
+ag_assert_same( 'rfc9421_federated', $fed_res['auth_method'], 'G7.21 Federated RFC 9421 auth_method parsed' );
+ag_assert_same(
+	$fed_sig_agent,
+	$GLOBALS['wp_mock_http_log'][0]['args']['headers']['Signature-Agent'],
+	'G7.22 Signature-Agent header forwarded cleanly from context headers'
+);
+$fed_body = json_decode( $GLOBALS['wp_mock_http_log'][0]['args']['body'], true );
+ag_assert_same( 'woo_checkout', $fed_body['expected_action'], 'G7.23 Federated RFC 9421 verify carries expected_action=woo_checkout' );
+
+// $_SERVER HTTP_SIGNATURE_AGENT passthrough + CRLF injection defense.
+$GLOBALS['wp_mock_http_log']      = array();
+$_SERVER['HTTP_SIGNATURE_INPUT']  = $fed_sig_input;
+$_SERVER['HTTP_SIGNATURE']        = $fed_sig_val;
+$_SERVER['HTTP_SIGNATURE_AGENT']  = "  \"https://agent-dir.example.com\"\r\nX-Injected-Header: evil\n\0  ";
+
+$crlf_ok = wpcaptcha_verify_token( '', array( 'action' => 'wp_comment' ) );
+ag_assert_same( true, $crlf_ok, 'G7.24 $_SERVER HTTP_SIGNATURE_AGENT with RFC 9421 passes verify' );
+$sent_headers   = $GLOBALS['wp_mock_http_log'][0]['args']['headers'];
+$sent_sig_agent = isset( $sent_headers['Signature-Agent'] ) ? $sent_headers['Signature-Agent'] : '';
+ag_assert_true( '' !== $sent_sig_agent, 'G7.25 $_SERVER HTTP_SIGNATURE_AGENT forwarded as Signature-Agent' );
+ag_assert_true(
+	false === strpos( $sent_sig_agent, "\r" )
+	&& false === strpos( $sent_sig_agent, "\n" )
+	&& false === strpos( $sent_sig_agent, "\0" ),
+	'G7.26 CRLF and NUL bytes stripped from forwarded Signature-Agent header'
+);
+ag_assert_true(
+	! isset( $sent_headers['X-Injected-Header'] ),
+	'G7.27 CRLF injection cannot smuggle extra HTTP headers'
+);
+
+// Signature-Agent alone without Signature-Input/Signature must NOT bypass missing_token.
+unset( $_SERVER['HTTP_SIGNATURE_INPUT'], $_SERVER['HTTP_SIGNATURE'] );
+$_SERVER['HTTP_SIGNATURE_AGENT'] = $fed_sig_agent;
+$GLOBALS['wp_mock_http_log']     = array();
+$only_agent_hdr                  = $plugin->engine_manager->verify( '' );
+ag_assert_same( false, $only_agent_hdr['success'], 'G7.28 Signature-Agent alone rejected when token is empty' );
+ag_assert_same( 'missing_token', $only_agent_hdr['error_code'], 'G7.29 Signature-Agent alone returns missing_token' );
+ag_assert_same( 0, count( $GLOBALS['wp_mock_http_log'] ), 'G7.30 Zero upstream HTTP calls when only Signature-Agent present' );
+
+// Oversized >16 KB Signature-Agent rejected locally.
+$_SERVER['HTTP_SIGNATURE_INPUT'] = $fed_sig_input;
+$_SERVER['HTTP_SIGNATURE']       = $fed_sig_val;
+$_SERVER['HTTP_SIGNATURE_AGENT'] = str_repeat( 'A', WPCaptcha_Engine_WordYeah::MAX_TOKEN_BYTES + 10 );
+$GLOBALS['wp_mock_http_log']     = array();
+$oversized_agent_hdr             = $plugin->engine_manager->verify( '' );
+ag_assert_same( false, $oversized_agent_hdr['success'], 'G7.31 Oversized Signature-Agent rejected locally' );
+ag_assert_same( 'token_too_large', $oversized_agent_hdr['error_code'], 'G7.32 Oversized Signature-Agent returns token_too_large' );
+ag_assert_same( 0, count( $GLOBALS['wp_mock_http_log'] ), 'G7.33 Zero upstream calls on oversized Signature-Agent' );
+unset( $_SERVER['HTTP_SIGNATURE_INPUT'], $_SERVER['HTTP_SIGNATURE'], $_SERVER['HTTP_SIGNATURE_AGENT'] );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );
