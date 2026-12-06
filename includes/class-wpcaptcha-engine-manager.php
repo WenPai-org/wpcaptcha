@@ -1,7 +1,7 @@
 <?php
 /**
  * Multi-engine captcha dispatcher with 3s circuit breaker, client fallback routing,
- * Fail-Open L1 protection, and zero-PII daily metrics.
+ * AI Agent policy filter/action hooks, Fail-Open L1 protection, and zero-PII daily metrics.
  *
  * @package WPCaptcha
  */
@@ -85,11 +85,71 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		/**
+		 * Verify a token against the active engine and evaluate AI Agent policy hooks.
+		 * Returns the structured verification result array.
+		 *
+		 * @param string $token   Optional explicit token.
+		 * @param array  $context Optional context (payload, engine, action, headers, now).
+		 * @return array
+		 */
+		public function verify( $token = '', array $context = array() ) {
+			$payload = isset( $context['payload'] ) && is_array( $context['payload'] )
+				? $context['payload']
+				: ( isset( $_POST ) && is_array( $_POST ) ? $_POST : array() );
+
+			$primary_engine = (string) $this->options->get( 'primary_engine', 'wordyeah' );
+			$engine_id      = isset( $context['engine'] ) && isset( $this->engines[ $context['engine'] ] )
+				? (string) $context['engine']
+				: $primary_engine;
+
+			$fallback_used = ! empty( $payload['wpcaptcha_fallback_used'] )
+				&& '0' !== (string) $payload['wpcaptcha_fallback_used'];
+
+			if ( $fallback_used && 'wordyeah' !== $engine_id ) {
+				$wy_token = $this->extract_wordyeah_token( $token, $payload );
+				if ( '' !== $wy_token ) {
+					$engine_id = 'wordyeah';
+					$token     = $wy_token;
+				}
+			}
+
+			$engine = $this->get_engine( $engine_id );
+			if ( null === $engine ) {
+				return array(
+					'success'         => false,
+					'engine'          => $engine_id,
+					'error_code'      => 'unknown_engine',
+					'error_message'   => sprintf( 'Unknown captcha engine: %s.', $engine_id ),
+					'transport_error' => false,
+				);
+			}
+
+			$resolved_token = is_scalar( $token ) && '' !== trim( (string) $token )
+				? trim( (string) $token )
+				: ( is_scalar( $token ) ? $this->extract_engine_token( $engine, $payload ) : $token );
+
+			if (
+				'wordyeah' !== $engine_id
+				&& ! isset( $context['engine'] )
+				&& is_string( $resolved_token )
+				&& '' === $resolved_token
+				&& isset( $this->engines['wordyeah'] )
+				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
+				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
+			) {
+				$engine_id = 'wordyeah';
+				$engine    = $this->get_engine( 'wordyeah' );
+			}
+
+			return $this->run_engine_verify_with_hooks( $engine, $resolved_token, $context );
+		}
+
+		/**
 		 * Verify a submitted captcha request with fallback routing, circuit breaker, and Fail-Open L1.
 		 * Always returns true on success or WP_Error on failure.
 		 *
 		 * @param string $token   Optional explicit token.
-		 * @param array  $context Optional context (payload, engine, action, now).
+		 * @param array  $context Optional context (payload, engine, action, headers, now).
 		 * @return true|WP_Error
 		 */
 		public function verify_request( $token = '', array $context = array() ) {
@@ -125,17 +185,33 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				? trim( (string) $token )
 				: $this->extract_engine_token( $engine, $payload );
 
+			if (
+				'wordyeah' !== $engine_id
+				&& ! isset( $context['engine'] )
+				&& '' === $resolved_token
+				&& isset( $this->engines['wordyeah'] )
+				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
+				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
+			) {
+				$engine_id = 'wordyeah';
+				$engine    = $this->get_engine( 'wordyeah' );
+			}
+
 			// Short-circuit before calling a known-failing upstream.
 			if ( $this->is_circuit_open( $engine_id ) ) {
 				return $this->handle_upstream_outage( $engine_id, $payload, 'circuit_open', $context );
 			}
 
-			$result = $engine->verify( $resolved_token, $context );
+			$result = $this->run_engine_verify_with_hooks( $engine, $resolved_token, $context );
 
 			if ( ! empty( $result['success'] ) ) {
 				$this->record_engine_success( $engine_id );
 				$this->increment_daily_stat( 'verified' );
 				return true;
+			}
+
+			if ( ! empty( $result['upstream_ok'] ) ) {
+				$this->record_engine_success( $engine_id );
 			}
 
 			if ( ! empty( $result['transport_error'] ) ) {
@@ -149,6 +225,45 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 			$msg  = ! empty( $result['error_message'] ) ? (string) $result['error_message'] : 'Captcha verification failed.';
 
 			return new WP_Error( $code, $msg, array( 'engine' => $engine_id ) );
+		}
+
+		/**
+		 * Execute engine->verify() and apply verified AI agent filter/action hooks on success.
+		 *
+		 * @param WPCaptcha_Engine_Interface $engine         Target captcha engine.
+		 * @param mixed                      $resolved_token Resolved token.
+		 * @param array                      $context        Verification context.
+		 * @return array
+		 */
+		private function run_engine_verify_with_hooks( WPCaptcha_Engine_Interface $engine, $resolved_token, array $context ) {
+			$result = $engine->verify( $resolved_token, $context );
+			if ( empty( $result['success'] ) ) {
+				return $result;
+			}
+
+			if ( isset( $result['principal_type'] ) && 'verified_agent' === $result['principal_type'] ) {
+				$agent_id = isset( $result['agent_id'] ) ? (string) $result['agent_id'] : '';
+				$allowed  = true;
+
+				if ( function_exists( 'apply_filters' ) ) {
+					$allowed = (bool) apply_filters( 'wpcaptcha_allow_verified_agent', true, $agent_id, $result, $context );
+				}
+
+				if ( ! $allowed ) {
+					$result['success']         = false;
+					$result['error_code']      = 'agent_blocked_by_filter';
+					$result['error_message']   = 'Verified AI agent blocked by site policy filter.';
+					$result['transport_error'] = false;
+					$result['upstream_ok']     = true;
+					return $result;
+				}
+
+				if ( function_exists( 'do_action' ) ) {
+					do_action( 'wpcaptcha_agent_verified', $agent_id, $result, $context );
+				}
+			}
+
+			return $result;
 		}
 
 		public function is_circuit_open( $engine_id ) {

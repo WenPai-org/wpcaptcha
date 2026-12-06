@@ -25,7 +25,7 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 		}
 
 		/**
-		 * Register wpcaptcha/get-status and wpcaptcha/verify-token when Abilities API exists.
+		 * Register WPCaptcha abilities when WordPress Abilities API exists.
 		 *
 		 * @return bool True if registration ran, false if WP Abilities API is absent.
 		 */
@@ -62,14 +62,15 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 				'wpcaptcha/verify-token',
 				array(
 					'label'               => 'Verify WPCaptcha Token',
-					'description'         => 'Verifies a submitted captcha token through the active engine with fallback and Fail-Open L1 protection.',
+					'description'         => 'Verifies a submitted captcha token or AI agent credential through the active engine with fallback and Fail-Open L1 protection.',
 					'input_schema'        => array(
 						'type'       => 'object',
 						'required'   => array( 'token' ),
 						'properties' => array(
-							'token'  => array( 'type' => 'string' ),
-							'engine' => array( 'type' => 'string' ),
-							'action' => array( 'type' => 'string' ),
+							'token'   => array( 'type' => 'string' ),
+							'engine'  => array( 'type' => 'string' ),
+							'action'  => array( 'type' => 'string' ),
+							'headers' => array( 'type' => 'object' ),
 						),
 					),
 					'output_schema'       => array(
@@ -81,6 +82,54 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 						),
 					),
 					'execute_callback'    => array( __CLASS__, 'execute_verify_token' ),
+					'permission_callback' => array( __CLASS__, 'can_manage' ),
+				)
+			);
+
+			wp_register_ability(
+				'wpcaptcha/configure-wordyeah',
+				array(
+					'label'               => 'Configure WordYeah Captcha Engine',
+					'description'         => 'Configures WordYeah as the primary captcha engine with automatic CN/Global dual-node failover and masked secret output.',
+					'input_schema'        => array(
+						'type'       => 'object',
+						'required'   => array( 'sitekey', 'secret' ),
+						'properties' => array(
+							'sitekey'  => array( 'type' => 'string' ),
+							'secret'   => array( 'type' => 'string' ),
+							'node'     => array(
+								'type' => 'string',
+								'enum' => array( 'cn', 'global' ),
+							),
+							'provider' => array(
+								'type' => 'string',
+								'enum' => array( 'altcha-sha256-v1', 'cap-sha256-v1', 'wordyeah-pow-v2' ),
+							),
+							'forms'    => array( 'type' => 'string' ),
+						),
+					),
+					'output_schema'       => array(
+						'type'       => 'object',
+						'properties' => array(
+							'ok'                                => array( 'type' => 'boolean' ),
+							'primary_engine'                    => array( 'type' => 'string' ),
+							'node'                              => array( 'type' => 'string' ),
+							'provider'                          => array( 'type' => 'string' ),
+							'sitekey'                           => array( 'type' => 'string' ),
+							'masked_secret'                     => array( 'type' => 'string' ),
+							'wordyeah_issue_endpoint'           => array( 'type' => 'string' ),
+							'wordyeah_verify_endpoint'          => array( 'type' => 'string' ),
+							'wordyeah_fallback_verify_endpoint' => array( 'type' => 'string' ),
+							'wordyeah_widget_url'               => array( 'type' => 'string' ),
+							'enabled_forms'                     => array(
+								'type'  => 'array',
+								'items' => array( 'type' => 'string' ),
+							),
+							'error_code'                        => array( 'type' => 'string' ),
+							'error_message'                     => array( 'type' => 'string' ),
+						),
+					),
+					'execute_callback'    => array( __CLASS__, 'execute_configure_wordyeah' ),
 					'permission_callback' => array( __CLASS__, 'can_manage' ),
 				)
 			);
@@ -129,6 +178,9 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 			if ( isset( $input['payload'] ) && is_array( $input['payload'] ) ) {
 				$context['payload'] = $input['payload'];
 			}
+			if ( isset( $input['headers'] ) && is_array( $input['headers'] ) ) {
+				$context['headers'] = $input['headers'];
+			}
 
 			$result = wpcaptcha_verify_token( $token, $context );
 			if ( true === $result ) {
@@ -151,6 +203,27 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 				'error_code'    => $code,
 				'error_message' => $msg,
 			);
+		}
+
+		/**
+		 * Execute callback for wpcaptcha/configure-wordyeah.
+		 * Enforces manage_options capability and delegates to WPCaptcha_CLI::run_setup().
+		 *
+		 * @param array $input Ability input payload.
+		 * @return array
+		 */
+		public static function execute_configure_wordyeah( $input = array() ) {
+			if ( ! self::can_manage() ) {
+				return array(
+					'ok'            => false,
+					'success'       => false,
+					'error_code'    => 'forbidden',
+					'error_message' => 'Insufficient permissions to configure WPCaptcha.',
+				);
+			}
+
+			$params = is_array( $input ) ? $input : array();
+			return WPCaptcha_CLI::run_setup( $params );
 		}
 	}
 }

@@ -299,5 +299,45 @@ assert_same( true, $eco['sibling_plugin']['active'], 'T6.6 Ecosystem detects sib
 WPCaptcha_CLI::reset_circuit_breakers( 'turnstile' );
 assert_same( false, $plugin->engine_manager->is_circuit_open( 'turnstile' ), 'T6.7 CLI reset-circuit closes open circuit breaker' );
 
+// Execute all companion standalone suites so `php tests/run-tests.php` verifies the entire repository.
+$companion_suites = array(
+	__DIR__ . '/test-admin.php',
+	__DIR__ . '/test-integrations.php',
+	__DIR__ . '/test-redteam.php',
+	__DIR__ . '/test-release-pack.php',
+	__DIR__ . '/test-agent-cli.php',
+);
+
+foreach ( $companion_suites as $suite_path ) {
+	if ( ! is_file( $suite_path ) ) {
+		$failed++;
+		echo '[FAIL] Missing companion test suite: ' . basename( $suite_path ) . "\n";
+		continue;
+	}
+
+	$suite_out  = array();
+	$suite_code = 0;
+	$php_bin    = defined( 'PHP_BINARY' ) && '' !== PHP_BINARY ? PHP_BINARY : 'php';
+	exec( escapeshellarg( $php_bin ) . ' ' . escapeshellarg( $suite_path ) . ' 2>&1', $suite_out, $suite_code );
+
+	$suite_summary_found = false;
+	foreach ( $suite_out as $line ) {
+		if ( preg_match( '/^Summary:\s*(\d+)\s+passed,\s*(\d+)\s+failed\./', $line, $m ) ) {
+			$passed              += (int) $m[1];
+			$failed              += (int) $m[2];
+			$suite_summary_found  = true;
+			continue;
+		}
+		if ( '' !== trim( $line ) ) {
+			echo $line . "\n";
+		}
+	}
+
+	if ( 0 !== $suite_code && ! $suite_summary_found ) {
+		$failed++;
+		echo '[FAIL] Companion suite exited non-zero: ' . basename( $suite_path ) . "\n";
+	}
+}
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

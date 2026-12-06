@@ -1,6 +1,7 @@
 <?php
 /**
- * WordYeah native captcha engine with dual-endpoint failover (captcha.wenpai.net -> captcha.wuyan.org).
+ * WordYeah native captcha engine with dual-endpoint failover (captcha.wenpai.net -> captcha.wuyan.org)
+ * and AI Agent authentication passthrough (X-WordYeah-Agent-Pass / RFC 9421).
  *
  * @package WPCaptcha
  */
@@ -16,6 +17,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		const DEFAULT_VERIFY_URL          = 'https://captcha.wenpai.net/v1/siteverify';
 		const DEFAULT_FALLBACK_VERIFY_URL = 'https://captcha.wuyan.org/v1/siteverify';
 		const MAX_TOKEN_BYTES             = 16384;
+		const AGENT_PASSPORT_PREFIX       = 'wy_ap_v1.';
 
 		/**
 		 * Options repository.
@@ -113,8 +115,21 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				);
 			}
 
+			$agent_headers = self::extract_agent_headers( $context );
+			if ( ! empty( $agent_headers['oversized'] ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'token_too_large',
+					'error_message'   => 'WordYeah agent authentication header exceeds maximum allowed size.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => '',
+				);
+			}
+
 			$token = trim( $raw_token );
-			if ( '' === $token ) {
+			if ( '' === $token && empty( $agent_headers['has_agent_auth'] ) ) {
 				return array(
 					'success'         => false,
 					'engine'          => $this->get_id(),
@@ -132,7 +147,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 
 			$last_result = null;
 			foreach ( $endpoints as $endpoint ) {
-				$result = $this->post_verify( $endpoint, $token, $context );
+				$result = $this->post_verify( $endpoint, $token, $context, $agent_headers );
 				if ( ! empty( $result['success'] ) || empty( $result['transport_error'] ) ) {
 					return $result;
 				}
@@ -151,6 +166,81 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'transport_error' => true,
 				'http_status'     => 0,
 				'endpoint'        => $primary_url,
+			);
+		}
+
+		/**
+		 * Check whether incoming context or server environment carries AI agent credentials.
+		 *
+		 * @param array $context Verification context.
+		 * @return bool
+		 */
+		public static function has_agent_credentials( array $context = array() ) {
+			$extracted = self::extract_agent_headers( $context );
+			return ! empty( $extracted['has_agent_auth'] ) && empty( $extracted['oversized'] );
+		}
+
+		/**
+		 * Extract AI agent authentication headers from $context['headers'] or $_SERVER.
+		 * Never logs raw passport tokens or signatures.
+		 *
+		 * @param array $context Verification context.
+		 * @return array
+		 */
+		public static function extract_agent_headers( array $context = array() ) {
+			$raw_pass      = null;
+			$raw_sig_input = null;
+			$raw_sig       = null;
+
+			if ( isset( $context['headers'] ) && is_array( $context['headers'] ) ) {
+				foreach ( $context['headers'] as $key => $val ) {
+					if ( ! is_scalar( $val ) ) {
+						continue;
+					}
+					$norm = strtolower( str_replace( '_', '-', trim( (string) $key ) ) );
+					if ( 0 === strpos( $norm, 'http-' ) ) {
+						$norm = substr( $norm, 5 );
+					}
+					if ( 'x-wordyeah-agent-pass' === $norm ) {
+						$raw_pass = (string) $val;
+					} elseif ( 'signature-input' === $norm ) {
+						$raw_sig_input = (string) $val;
+					} elseif ( 'signature' === $norm ) {
+						$raw_sig = (string) $val;
+					}
+				}
+			}
+
+			$server = isset( $_SERVER ) && is_array( $_SERVER ) ? $_SERVER : array();
+			if ( null === $raw_pass && isset( $server['HTTP_X_WORDYEAH_AGENT_PASS'] ) && is_scalar( $server['HTTP_X_WORDYEAH_AGENT_PASS'] ) ) {
+				$raw_pass = (string) $server['HTTP_X_WORDYEAH_AGENT_PASS'];
+			}
+			if ( null === $raw_sig_input && isset( $server['HTTP_SIGNATURE_INPUT'] ) && is_scalar( $server['HTTP_SIGNATURE_INPUT'] ) ) {
+				$raw_sig_input = (string) $server['HTTP_SIGNATURE_INPUT'];
+			}
+			if ( null === $raw_sig && isset( $server['HTTP_SIGNATURE'] ) && is_scalar( $server['HTTP_SIGNATURE'] ) ) {
+				$raw_sig = (string) $server['HTTP_SIGNATURE'];
+			}
+
+			$oversized = ( null !== $raw_pass && strlen( $raw_pass ) > self::MAX_TOKEN_BYTES )
+				|| ( null !== $raw_sig_input && strlen( $raw_sig_input ) > self::MAX_TOKEN_BYTES )
+				|| ( null !== $raw_sig && strlen( $raw_sig ) > self::MAX_TOKEN_BYTES );
+
+			$agent_pass = null !== $raw_pass && ! $oversized ? self::sanitize_header_value( $raw_pass ) : '';
+			$sig_input  = null !== $raw_sig_input && ! $oversized ? self::sanitize_header_value( $raw_sig_input ) : '';
+			$sig        = null !== $raw_sig && ! $oversized ? self::sanitize_header_value( $raw_sig ) : '';
+
+			$has_passport = '' !== $agent_pass && 0 === strpos( $agent_pass, self::AGENT_PASSPORT_PREFIX );
+			$has_rfc9421  = '' !== $sig_input && '' !== $sig;
+
+			return array(
+				'agent_pass'      => $agent_pass,
+				'signature_input' => $sig_input,
+				'signature'       => $sig,
+				'has_passport'    => $has_passport,
+				'has_rfc9421'     => $has_rfc9421,
+				'has_agent_auth'  => ( $has_passport || $has_rfc9421 ),
+				'oversized'       => $oversized,
 			);
 		}
 
@@ -225,17 +315,19 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		}
 
 		/**
-		 * Perform a single HTTP POST verification with HMAC signature and 3s timeout.
+		 * Perform a single HTTP POST verification with HMAC signature, agent header passthrough, and 3s timeout.
 		 *
-		 * @param string $endpoint Verify URL.
-		 * @param string $token    Client token.
-		 * @param array  $context  Optional context.
+		 * @param string $endpoint      Verify URL.
+		 * @param string $token         Client token.
+		 * @param array  $context       Optional context.
+		 * @param array  $agent_headers Extracted agent authentication headers.
 		 * @return array
 		 */
-		private function post_verify( $endpoint, $token, array $context ) {
+		private function post_verify( $endpoint, $token, array $context, array $agent_headers = array() ) {
 			$timeout  = (int) $this->options->get( 'server_timeout_sec', 3 );
 			$site_key = (string) $this->options->get( 'wordyeah_site_key', '' );
 			$secret   = (string) $this->options->get( 'wordyeah_secret_key', '' );
+			$provider = self::sanitize_header_value( (string) $this->options->get( 'wordyeah_provider', '' ) );
 			$action   = isset( $context['action'] ) ? self::sanitize_header_value( $context['action'] ) : 'default';
 			if ( '' === $action ) {
 				$action = 'default';
@@ -244,9 +336,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$payload = array(
 				'token'    => $token,
 				'site_key' => $site_key,
+				'sitekey'  => $site_key,
 				'secret'   => $secret,
 				'action'   => $action,
 			);
+			if ( '' !== $provider ) {
+				$payload['provider'] = $provider;
+			}
 			$body_json = json_encode( $payload );
 			if ( ! is_string( $body_json ) || '' === $body_json ) {
 				return array(
@@ -267,6 +363,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			);
 			if ( '' !== $signature ) {
 				$headers['X-WordYeah-Signature'] = $signature;
+			}
+			if ( ! empty( $agent_headers['has_passport'] ) ) {
+				$headers['X-WordYeah-Agent-Pass'] = (string) $agent_headers['agent_pass'];
+			}
+			if ( ! empty( $agent_headers['has_rfc9421'] ) ) {
+				$headers['Signature-Input'] = (string) $agent_headers['signature_input'];
+				$headers['Signature']       = (string) $agent_headers['signature'];
 			}
 			$headers = self::sanitize_headers( $headers );
 
@@ -291,7 +394,15 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				)
 			);
 
-			$sensitive = array( $secret, $signature );
+			$sensitive = array(
+				$secret,
+				$signature,
+				isset( $agent_headers['agent_pass'] ) ? (string) $agent_headers['agent_pass'] : '',
+				isset( $agent_headers['signature'] ) ? (string) $agent_headers['signature'] : '',
+			);
+			if ( 0 === strpos( $token, self::AGENT_PASSPORT_PREFIX ) ) {
+				$sensitive[] = $token;
+			}
 
 			if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
 				return array(
@@ -340,9 +451,11 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				}
 			}
 
-			$decoded = json_decode( $raw_body, true );
+			$decoded  = json_decode( $raw_body, true );
+			$verified = is_array( $decoded ) && ( ! empty( $decoded['success'] ) || ! empty( $decoded['verified'] ) );
+			$meta     = self::parse_v060_fields( $decoded, $verified );
 
-			if ( is_array( $decoded ) && ( ! empty( $decoded['success'] ) || ! empty( $decoded['verified'] ) ) ) {
+			if ( $verified ) {
 				return array(
 					'success'         => true,
 					'engine'          => $this->get_id(),
@@ -351,12 +464,19 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 					'transport_error' => false,
 					'http_status'     => $status,
 					'endpoint'        => $endpoint,
+					'principal_type'  => $meta['principal_type'],
+					'agent_id'        => $meta['agent_id'],
+					'auth_method'     => $meta['auth_method'],
+					'solve_anomaly'   => $meta['solve_anomaly'],
 				);
 			}
 
-			$err_msg = is_array( $decoded ) && ! empty( $decoded['error'] )
-				? self::redact_secrets( (string) $decoded['error'], $sensitive )
-				: 'WordYeah token verification failed.';
+			$err_msg = 'WordYeah token verification failed.';
+			if ( is_array( $decoded ) && ! empty( $decoded['error'] ) && is_scalar( $decoded['error'] ) ) {
+				$err_msg = self::redact_secrets( (string) $decoded['error'], $sensitive );
+			} elseif ( is_array( $decoded ) && ! empty( $decoded['reason'] ) && is_scalar( $decoded['reason'] ) ) {
+				$err_msg = self::redact_secrets( (string) $decoded['reason'], $sensitive );
+			}
 
 			return array(
 				'success'         => false,
@@ -366,6 +486,53 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'transport_error' => false,
 				'http_status'     => $status,
 				'endpoint'        => $endpoint,
+				'principal_type'  => $meta['principal_type'],
+				'agent_id'        => $meta['agent_id'],
+				'auth_method'     => $meta['auth_method'],
+				'solve_anomaly'   => $meta['solve_anomaly'],
+			);
+		}
+
+		/**
+		 * Parse additive WordYeah v0.6.0 verification fields safely.
+		 *
+		 * @param mixed $decoded  Decoded JSON array from /v1/siteverify.
+		 * @param bool  $verified Whether verification succeeded.
+		 * @return array
+		 */
+		private static function parse_v060_fields( $decoded, $verified ) {
+			$allowed_principals = array( 'human', 'verified_agent', 'unknown_bot' );
+			$principal_type     = $verified ? 'human' : 'unknown_bot';
+
+			if ( is_array( $decoded ) && isset( $decoded['principal_type'] ) && is_scalar( $decoded['principal_type'] ) ) {
+				$candidate = trim( (string) $decoded['principal_type'] );
+				if ( in_array( $candidate, $allowed_principals, true ) ) {
+					$principal_type = $candidate;
+				}
+			}
+
+			$agent_id = '';
+			if ( 'human' !== $principal_type && is_array( $decoded ) && isset( $decoded['agent_id'] ) && is_scalar( $decoded['agent_id'] ) ) {
+				$agent_id = self::sanitize_header_value( (string) $decoded['agent_id'] );
+			}
+
+			$auth_method = '';
+			if ( is_array( $decoded ) ) {
+				foreach ( array( 'auth_method', 'provider', 'version' ) as $field ) {
+					if ( isset( $decoded[ $field ] ) && is_scalar( $decoded[ $field ] ) && '' !== trim( (string) $decoded[ $field ] ) ) {
+						$auth_method = self::sanitize_header_value( (string) $decoded[ $field ] );
+						break;
+					}
+				}
+			}
+
+			$solve_anomaly = is_array( $decoded ) && ! empty( $decoded['solve_anomaly'] );
+
+			return array(
+				'principal_type' => $principal_type,
+				'agent_id'       => $agent_id,
+				'auth_method'    => $auth_method,
+				'solve_anomaly'  => (bool) $solve_anomaly,
 			);
 		}
 
