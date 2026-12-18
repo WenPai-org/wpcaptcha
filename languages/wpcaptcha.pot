@@ -2,7 +2,7 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: WPCaptcha 1.0.0\n"
+"Project-Id-Version: WPCaptcha 1.0.1\n"
 "Report-Msgid-Bugs-To: https://wenpai.org/docs/wpcaptcha\n"
 "POT-Creation-Date: 2026-12-04 19:40+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"

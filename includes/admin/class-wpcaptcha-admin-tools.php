@@ -16,13 +16,13 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 		public static function render( WPCaptcha_Admin $admin ) {
 			Wenpai_Admin_Shell::page_head( '诊断与日志', '检测双节点连通性、复位熔断器，或通过 WP-CLI 排障与导出脱敏配置。' );
 			echo '<div class="wenpai-stack">';
-			self::render_probe_card();
+			self::render_probe_card( $admin );
 			self::render_circuit_and_cli_grid( $admin );
 			self::render_export_reset_card();
 			echo '</div>';
 		}
 
-		private static function render_probe_card() {
+		private static function render_probe_card( WPCaptcha_Admin $admin ) {
 			$probe = function_exists( 'get_transient' ) ? get_transient( WPCaptcha_Admin::PROBE_TRANSIENT ) : false;
 			$items = array();
 			$meta  = '尚未执行探测，点击右侧按钮发起 3 秒超时只读握手。';
@@ -40,10 +40,14 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 					$meta = '上次探测时间：' . (string) $probe['checked_at'];
 				}
 			} else {
-				$items = array(
-					array( 'label' => 'captcha.wenpai.net（无言主节点）', 'value' => 'https://captcha.wenpai.net/healthz', 'state' => 'mute', 'state_label' => '待探测' ),
-					array( 'label' => 'captcha.wuyan.org（无言备用节点）', 'value' => 'https://captcha.wuyan.org/healthz', 'state' => 'mute', 'state_label' => '待探测' ),
-				);
+				foreach ( $admin->get_probe_targets() as $target ) {
+					$items[] = array(
+						'label'       => $target['label'],
+						'value'       => $target['url'],
+						'state'       => 'mute',
+						'state_label' => '待探测',
+					);
+				}
 			}
 
 			Wenpai_Admin_UI::card_open( array(

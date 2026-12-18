@@ -210,11 +210,13 @@ wpc_assert(
 $readme_file = $root . '/readme.txt';
 $readme_src  = file_exists( $readme_file ) ? (string) file_get_contents( $readme_file ) : '';
 
-wpc_assert( false !== strpos( $readme_src, 'Stable tag: 1.0.0' ), 'readme.txt has Stable tag 1.0.0' );
+wpc_assert( false !== strpos( $readme_src, 'Stable tag: 1.0.1' ), 'readme.txt has Stable tag 1.0.1' );
 wpc_assert( false !== strpos( $readme_src, 'Requires at least: 6.2' ), 'readme.txt has Requires at least 6.2' );
 wpc_assert( false !== strpos( $readme_src, 'Tested up to: 6.8' ), 'readme.txt has Tested up to 6.8' );
 wpc_assert( false !== strpos( $readme_src, 'Requires PHP: 7.4' ), 'readme.txt has Requires PHP 7.4' );
 wpc_assert( false !== strpos( $readme_src, 'License: GPLv2 or later' ), 'readme.txt has License GPLv2 or later' );
+$main_php_src = file_exists( $root . '/wpcaptcha.php' ) ? (string) file_get_contents( $root . '/wpcaptcha.php' ) : '';
+wpc_assert( false !== strpos( $main_php_src, 'License: GPLv2 or later' ), 'wpcaptcha.php License header matches readme.txt (GPLv2 or later)' );
 wpc_assert( false !== strpos( $readme_src, 'recaptcha.net' ), 'readme.txt documents official recaptcha.net' );
 wpc_assert( false !== strpos( $readme_src, 'Fail-Open L1' ), 'readme.txt documents Fail-Open L1' );
 wpc_assert( false !== strpos( $readme_src, 'wenpai-admin-ui' ), 'readme.txt documents wenpai-admin-ui' );
@@ -254,7 +256,7 @@ foreach ( $interop_tokens as $token ) {
 $pot_file = $root . '/languages/wpcaptcha.pot';
 $pot_src  = file_exists( $pot_file ) ? (string) file_get_contents( $pot_file ) : '';
 
-wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: WPCaptcha 1.0.0' ), 'POT has Project-Id-Version header' );
+wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: WPCaptcha 1.0.1' ), 'POT has Project-Id-Version header' );
 wpc_assert( false !== strpos( $pot_src, 'Content-Type: text/plain; charset=UTF-8' ), 'POT has UTF-8 Content-Type header' );
 wpc_assert( false !== strpos( $pot_src, 'X-Domain: wpcaptcha' ), 'POT declares X-Domain: wpcaptcha' );
 wpc_assert( substr_count( $pot_src, 'msgid "' ) >= 10, 'POT includes core admin and frontend strings' );
@@ -308,7 +310,7 @@ try {
 
 	wpc_assert( 0 === $code, 'build-release-zip.sh exits 0: ' . implode( ' | ', $output ) );
 
-	$zip_path = $tmp_out . '/wpcaptcha-1.0.0.zip';
+	$zip_path = $tmp_out . '/wpcaptcha-1.0.1.zip';
 	$sha_path = $zip_path . '.sha256';
 
 	wpc_assert( is_file( $zip_path ), 'Release zip created at temp out-dir' );
@@ -359,12 +361,14 @@ try {
 		);
 	}
 
-	$has_tests    = false;
-	$has_git      = false;
-	$has_scripts  = false;
-	$has_dist     = false;
-	$has_ds_store = false;
-	$has_bak      = false;
+	$has_tests       = false;
+	$has_git         = false;
+	$has_scripts     = false;
+	$has_lib_scripts = false;
+	$has_phpcs       = false;
+	$has_dist        = false;
+	$has_ds_store    = false;
+	$has_bak         = false;
 
 	foreach ( $entries as $entry ) {
 		if ( 0 === strpos( $entry, 'wpcaptcha/tests/' ) || false !== strpos( $entry, '/tests/' ) ) {
@@ -375,6 +379,12 @@ try {
 		}
 		if ( 0 === strpos( $entry, 'wpcaptcha/scripts/' ) ) {
 			$has_scripts = true;
+		}
+		if ( false !== strpos( $entry, 'lib/wenpai-admin-ui/scripts/' ) ) {
+			$has_lib_scripts = true;
+		}
+		if ( false !== strpos( $entry, 'phpcs.xml.dist' ) ) {
+			$has_phpcs = true;
 		}
 		if ( 0 === strpos( $entry, 'wpcaptcha/dist/' ) ) {
 			$has_dist = true;
@@ -390,6 +400,8 @@ try {
 	wpc_assert( ! $has_tests, 'Release zip excludes tests/' );
 	wpc_assert( ! $has_git, 'Release zip excludes .git/' );
 	wpc_assert( ! $has_scripts, 'Release zip excludes top-level scripts/' );
+	wpc_assert( ! $has_lib_scripts, 'Release zip excludes lib/wenpai-admin-ui/scripts/' );
+	wpc_assert( ! $has_phpcs, 'Release zip excludes phpcs.xml.dist' );
 	wpc_assert( ! $has_dist, 'Release zip excludes dist/' );
 	wpc_assert( ! $has_ds_store, 'Release zip excludes .DS_Store' );
 	wpc_assert( ! $has_bak, 'Release zip excludes *.bak' );

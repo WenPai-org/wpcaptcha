@@ -48,6 +48,65 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 		);
 
 		/**
+		 * Allowed WordYeah PoW providers.
+		 *
+		 * @var array
+		 */
+		private static $allowed_providers = array(
+			'altcha-sha256-v1',
+			'cap-sha256-v1',
+			'wordyeah-pow-v2',
+		);
+
+		/**
+		 * Allowed WordYeah edge nodes.
+		 *
+		 * @var array
+		 */
+		private static $allowed_nodes = array(
+			'cn',
+			'global',
+		);
+
+		/**
+		 * Allowed reCAPTCHA frontend/backend modes.
+		 *
+		 * @var array
+		 */
+		private static $allowed_recaptcha_modes = array(
+			'v3',
+			'v2',
+		);
+
+		/**
+		 * Canonical form slug aliases mapping legacy/integration keys to admin form slugs.
+		 *
+		 * @var array
+		 */
+		private static $form_slug_aliases = array(
+			'wp_login'        => 'login',
+			'wp_register'     => 'register',
+			'wp_lostpassword' => 'lostpassword',
+			'wp_comments'     => 'comment',
+			'wp_comment'      => 'comment',
+			'comments'        => 'comment',
+		);
+
+		/**
+		 * Normalize a form or integration slug to the canonical form key.
+		 *
+		 * @param string $slug Raw form or integration slug.
+		 * @return string
+		 */
+		public static function normalize_form_slug( $slug ) {
+			$clean = strtolower( self::clean_text( (string) $slug ) );
+			if ( '' === $clean ) {
+				return '';
+			}
+			return isset( self::$form_slug_aliases[ $clean ] ) ? self::$form_slug_aliases[ $clean ] : $clean;
+		}
+
+		/**
 		 * Default plugin settings.
 		 *
 		 * @return array
@@ -58,15 +117,21 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				'fallback_engine'                   => 'wordyeah',
 				'wordyeah_site_key'                 => '',
 				'wordyeah_secret_key'               => '',
+				'wordyeah_provider'                 => 'wordyeah-pow-v2',
+				'wordyeah_node'                     => 'cn',
 				'wordyeah_endpoint'                 => 'https://captcha.wenpai.net/v1/public/challenge/issue',
+				'wordyeah_issue_endpoint'           => 'https://captcha.wenpai.net/v1/public/challenge/issue',
 				'wordyeah_fallback_endpoint'        => 'https://captcha.wuyan.org/v1/public/challenge/issue',
+				'wordyeah_fallback_issue_endpoint'  => 'https://captcha.wuyan.org/v1/public/challenge/issue',
 				'wordyeah_verify_endpoint'          => 'https://captcha.wenpai.net/v1/siteverify',
 				'wordyeah_fallback_verify_endpoint' => 'https://captcha.wuyan.org/v1/siteverify',
 				'wordyeah_widget_url'               => 'https://captcha.wenpai.net/v1/public/widget.js',
+				'wordyeah_fallback_widget_url'      => 'https://captcha.wuyan.org/v1/public/widget.js',
 				'turnstile_site_key'                => '',
 				'turnstile_secret_key'              => '',
 				'recaptcha_site_key'                => '',
 				'recaptcha_secret_key'              => '',
+				'recaptcha_mode'                    => 'v3',
 				'recaptcha_use_cn_mirror'           => true,
 				'recaptcha_min_score'               => 0.5,
 				'client_timeout_ms'                 => 3500,
@@ -75,6 +140,8 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				'circuit_breaker_threshold'         => 3,
 				'circuit_breaker_cooldown_sec'      => 60,
 				'enabled_forms'                     => array( 'login', 'register', 'lostpassword', 'comment' ),
+				'cf7_auto_inject'                   => true,
+				'keep_data_on_uninstall'            => false,
 			);
 		}
 
@@ -116,6 +183,18 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 		 * @return array Sanitized settings.
 		 */
 		public function update( array $raw ) {
+			if ( isset( $raw['wordyeah_endpoint'] ) && ! isset( $raw['wordyeah_issue_endpoint'] ) ) {
+				$raw['wordyeah_issue_endpoint'] = $raw['wordyeah_endpoint'];
+			} elseif ( isset( $raw['wordyeah_issue_endpoint'] ) && ! isset( $raw['wordyeah_endpoint'] ) ) {
+				$raw['wordyeah_endpoint'] = $raw['wordyeah_issue_endpoint'];
+			}
+
+			if ( isset( $raw['wordyeah_fallback_endpoint'] ) && ! isset( $raw['wordyeah_fallback_issue_endpoint'] ) ) {
+				$raw['wordyeah_fallback_issue_endpoint'] = $raw['wordyeah_fallback_endpoint'];
+			} elseif ( isset( $raw['wordyeah_fallback_issue_endpoint'] ) && ! isset( $raw['wordyeah_fallback_endpoint'] ) ) {
+				$raw['wordyeah_fallback_endpoint'] = $raw['wordyeah_fallback_issue_endpoint'];
+			}
+
 			$current   = $this->get_all();
 			$merged    = array_merge( $current, $raw );
 			$sanitized = self::sanitize( $merged );
@@ -158,16 +237,35 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 
 			$url_keys = array(
 				'wordyeah_endpoint',
+				'wordyeah_issue_endpoint',
 				'wordyeah_fallback_endpoint',
+				'wordyeah_fallback_issue_endpoint',
 				'wordyeah_verify_endpoint',
 				'wordyeah_fallback_verify_endpoint',
 				'wordyeah_widget_url',
+				'wordyeah_fallback_widget_url',
 			);
 			foreach ( $url_keys as $key ) {
 				$raw_url     = isset( $input[ $key ] ) ? (string) $input[ $key ] : $defaults[ $key ];
 				$clean_url   = self::clean_url( $raw_url );
 				$out[ $key ] = '' !== $clean_url ? $clean_url : $defaults[ $key ];
 			}
+
+			if ( ! isset( $input['wordyeah_issue_endpoint'] ) && isset( $input['wordyeah_endpoint'] ) ) {
+				$out['wordyeah_issue_endpoint'] = $out['wordyeah_endpoint'];
+			}
+			if ( ! isset( $input['wordyeah_fallback_issue_endpoint'] ) && isset( $input['wordyeah_fallback_endpoint'] ) ) {
+				$out['wordyeah_fallback_issue_endpoint'] = $out['wordyeah_fallback_endpoint'];
+			}
+
+			$provider = isset( $input['wordyeah_provider'] ) ? strtolower( self::clean_text( (string) $input['wordyeah_provider'] ) ) : $defaults['wordyeah_provider'];
+			$out['wordyeah_provider'] = in_array( $provider, self::$allowed_providers, true ) ? $provider : $defaults['wordyeah_provider'];
+
+			$node = isset( $input['wordyeah_node'] ) ? strtolower( self::clean_text( (string) $input['wordyeah_node'] ) ) : $defaults['wordyeah_node'];
+			$out['wordyeah_node'] = in_array( $node, self::$allowed_nodes, true ) ? $node : $defaults['wordyeah_node'];
+
+			$rc_mode = isset( $input['recaptcha_mode'] ) ? strtolower( self::clean_text( (string) $input['recaptcha_mode'] ) ) : $defaults['recaptcha_mode'];
+			$out['recaptcha_mode'] = in_array( $rc_mode, self::$allowed_recaptcha_modes, true ) ? $rc_mode : $defaults['recaptcha_mode'];
 
 			$out['recaptcha_use_cn_mirror'] = isset( $input['recaptcha_use_cn_mirror'] )
 				? (bool) $input['recaptcha_use_cn_mirror']
@@ -192,17 +290,40 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 			$cooldown = isset( $input['circuit_breaker_cooldown_sec'] ) ? (int) $input['circuit_breaker_cooldown_sec'] : $defaults['circuit_breaker_cooldown_sec'];
 			$out['circuit_breaker_cooldown_sec'] = max( 10, min( 600, $cooldown ) );
 
-			$forms = isset( $input['enabled_forms'] ) && is_array( $input['enabled_forms'] )
-				? $input['enabled_forms']
-				: $defaults['enabled_forms'];
+			if ( isset( $input['enabled_forms'] ) && is_array( $input['enabled_forms'] ) ) {
+				$forms = $input['enabled_forms'];
+			} elseif ( isset( $input['integrations'] ) && is_array( $input['integrations'] ) ) {
+				$forms = array();
+				$list  = $input['integrations'];
+				if ( array_values( $list ) === $list ) {
+					$forms = $list;
+				} else {
+					foreach ( $list as $k => $v ) {
+						if ( ! empty( $v ) ) {
+							$forms[] = (string) $k;
+						}
+					}
+				}
+			} else {
+				$forms = $defaults['enabled_forms'];
+			}
+
 			$clean_forms = array();
 			foreach ( $forms as $form ) {
-				$slug = self::clean_text( (string) $form );
+				$slug = self::normalize_form_slug( (string) $form );
 				if ( '' !== $slug ) {
 					$clean_forms[] = $slug;
 				}
 			}
 			$out['enabled_forms'] = array_values( array_unique( $clean_forms ) );
+
+			$out['cf7_auto_inject'] = isset( $input['cf7_auto_inject'] )
+				? (bool) $input['cf7_auto_inject']
+				: $defaults['cf7_auto_inject'];
+
+			$out['keep_data_on_uninstall'] = isset( $input['keep_data_on_uninstall'] )
+				? (bool) $input['keep_data_on_uninstall']
+				: $defaults['keep_data_on_uninstall'];
 
 			return $out;
 		}

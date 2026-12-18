@@ -90,6 +90,10 @@ class WPCaptcha_Integration_Elementor {
 	 * @return string
 	 */
 	public function inject_widget( $content, $widget ) {
+		if ( ! $this->manager->is_enabled( 'elementor' ) ) {
+			return $content;
+		}
+
 		if ( ! is_object( $widget ) || ! method_exists( $widget, 'get_name' ) ) {
 			return $content;
 		}
@@ -120,9 +124,11 @@ class WPCaptcha_Integration_Elementor {
 			. $widget_html
 			. '</div>';
 
-		$replaced = preg_replace(
+		$replaced = preg_replace_callback(
 			'/(<div\b[^>]*class=["\'][^"\']*elementor-field-type-submit[^"\']*["\'][^>]*>)/i',
-			$field . '$1',
+			function ( $m ) use ( $field ) {
+				return $field . $m[1];
+			},
 			$content,
 			1
 		);
@@ -142,6 +148,9 @@ class WPCaptcha_Integration_Elementor {
 	 * @return void
 	 */
 	public function verify_submission( $record, $ajax_handler ) {
+		if ( ! $this->manager->is_enabled( 'elementor' ) ) {
+			return;
+		}
 		$check = $this->manager->verify_request(
 			array(
 				'scene'  => 'elementor',

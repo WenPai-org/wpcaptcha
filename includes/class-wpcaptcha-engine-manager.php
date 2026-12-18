@@ -59,12 +59,51 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		/**
-		 * Render primary engine widget along with Fail-Open L1 hidden fields.
+		 * Enqueue frontend guard script and stylesheet lazily (idempotent in WordPress).
+		 *
+		 * @return void
+		 */
+		public static function enqueue_frontend_assets() {
+			$version  = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.0';
+			$base_url = '';
+			if ( defined( 'WPCAPTCHA_URL' ) && '' !== (string) WPCAPTCHA_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_URL, '/' ) . '/';
+			} elseif ( defined( 'WPCAPTCHA_PLUGIN_URL' ) && '' !== (string) WPCAPTCHA_PLUGIN_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_PLUGIN_URL, '/' ) . '/';
+			} elseif ( function_exists( 'plugins_url' ) ) {
+				$base_url = rtrim( plugins_url( '../', __FILE__ ), '/' ) . '/';
+			}
+
+			if ( function_exists( 'wp_enqueue_style' ) ) {
+				wp_enqueue_style(
+					'wpcaptcha-front',
+					$base_url . 'assets/css/wpcaptcha-front.css',
+					array(),
+					$version
+				);
+			}
+
+			if ( function_exists( 'wp_enqueue_script' ) ) {
+				wp_enqueue_script(
+					'wpcaptcha-guard',
+					$base_url . 'assets/js/wpcaptcha-guard.js',
+					array(),
+					$version,
+					true
+				);
+			}
+		}
+
+		/**
+		 * Render primary engine widget along with Fail-Open L1 hidden fields
+		 * using unified .wpcaptcha-box / .wpcaptcha-container markup for wpcaptcha-guard.js.
 		 *
 		 * @param array $args Rendering arguments.
 		 * @return string
 		 */
 		public function render_widget( array $args = array() ) {
+			self::enqueue_frontend_assets();
+
 			$engine_id = isset( $args['engine'] ) && isset( $this->engines[ $args['engine'] ] )
 				? (string) $args['engine']
 				: (string) $this->options->get( 'primary_engine', 'wordyeah' );
@@ -74,12 +113,79 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				$engine = $this->get_engine( 'wordyeah' );
 			}
 
-			$fallback = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
-			$html     = '<div class="wpcaptcha-container" data-primary-engine="' . self::esc_attr_safe( $engine->get_id() ) . '" data-fallback-engine="' . self::esc_attr_safe( $fallback ) . '">';
-			$html    .= $engine->render_widget( $args );
-			$html    .= '<input type="hidden" name="wpcaptcha_fallback_used" value="0" class="wpcaptcha-fallback-flag" />';
-			$html    .= $this->failopen_l1->render_fields( $args );
-			$html    .= '</div>';
+			$active_id   = $engine->get_id();
+			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$timeout_ms  = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$wy_sitekey  = (string) $this->options->get( 'wordyeah_site_key', '' );
+			$ts_sitekey  = (string) $this->options->get( 'turnstile_site_key', '' );
+			$rc_sitekey  = (string) $this->options->get( 'recaptcha_site_key', '' );
+			$rc_mode     = (string) $this->options->get( 'recaptcha_mode', 'v3' );
+			$rc_engine   = $this->get_engine( 'recaptcha' );
+			$rc_script   = ( $rc_engine instanceof WPCaptcha_Engine_Recaptcha )
+				? $rc_engine->get_script_url()
+				: ( (bool) $this->options->get( 'recaptcha_use_cn_mirror', true )
+					? WPCaptcha_Engine_Recaptcha::CN_SCRIPT_URL
+					: WPCaptcha_Engine_Recaptcha::GLOBAL_SCRIPT_URL );
+
+			$active_sitekey = $wy_sitekey;
+			if ( 'turnstile' === $active_id ) {
+				$active_sitekey = $ts_sitekey;
+			} elseif ( 'recaptcha' === $active_id ) {
+				$active_sitekey = $rc_sitekey;
+			}
+
+			$scene  = isset( $args['scene'] ) && is_scalar( $args['scene'] ) ? trim( (string) $args['scene'] ) : '';
+			$action = class_exists( 'WPCaptcha_Engine_WordYeah' )
+				? WPCaptcha_Engine_WordYeah::extract_action( $args )
+				: '';
+
+			$wy_widget          = (string) $this->options->get( 'wordyeah_widget_url', 'https://captcha.wenpai.net/v1/public/widget.js' );
+			$wy_fallback_widget = (string) $this->options->get( 'wordyeah_fallback_widget_url', 'https://captcha.wuyan.org/v1/public/widget.js' );
+			$wy_local_widget    = class_exists( 'WPCaptcha_Engine_WordYeah' ) ? WPCaptcha_Engine_WordYeah::get_local_widget_url() : '';
+			$wy_endpoint        = (string) $this->options->get( 'wordyeah_endpoint', 'https://captcha.wenpai.net/v1/public/challenge/issue' );
+			$wy_fb_endpoint     = (string) $this->options->get( 'wordyeah_fallback_endpoint', 'https://captcha.wuyan.org/v1/public/challenge/issue' );
+
+			$attrs = array(
+				'class'                           => 'wpcaptcha-box wpcaptcha-container',
+				'data-engine'                     => $active_id,
+				'data-primary-engine'             => $active_id,
+				'data-fallback-engine'            => $fallback,
+				'data-fallback'                   => $fallback,
+				'data-sitekey'                    => $active_sitekey,
+				'data-timeout-ms'                 => (string) $timeout_ms,
+				'data-wordyeah-widget'            => $wy_widget,
+				'data-wordyeah-fallback-widget'   => $wy_fallback_widget,
+				'data-wordyeah-endpoint'          => $wy_endpoint,
+				'data-wordyeah-fallback-endpoint' => $wy_fb_endpoint,
+				'data-wordyeah-sitekey'           => $wy_sitekey,
+				'data-turnstile-sitekey'          => $ts_sitekey,
+				'data-recaptcha-sitekey'          => $rc_sitekey,
+				'data-recaptcha-script-url'       => $rc_script,
+				'data-recaptcha-mode'             => $rc_mode,
+			);
+			if ( '' !== $wy_local_widget ) {
+				$attrs['data-wordyeah-local-widget'] = $wy_local_widget;
+			}
+			if ( '' !== $scene ) {
+				$attrs['data-context'] = $scene;
+			}
+			if ( '' !== $action ) {
+				$attrs['data-action'] = $action;
+			}
+
+			$attr_parts = array();
+			foreach ( $attrs as $k => $v ) {
+				$attr_parts[] = $k . '="' . self::esc_attr_safe( $v ) . '"';
+			}
+
+			$html  = '<div ' . implode( ' ', $attr_parts ) . '>';
+			$html .= '<div class="wpcaptcha-slot" aria-live="polite">' . $engine->render_widget( $args ) . '</div>';
+			$html .= '<input type="hidden" name="wpcaptcha_fallback_used" value="0" class="wpcaptcha-fallback-flag" />';
+			if ( '' !== $scene ) {
+				$html .= '<input type="hidden" name="wpcaptcha_context" value="' . self::esc_attr_safe( $scene ) . '" />';
+			}
+			$html .= $this->failopen_l1->render_fields( $args );
+			$html .= '</div>';
 
 			return $html;
 		}
@@ -106,6 +212,18 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				&& '0' !== (string) $payload['wpcaptcha_fallback_used'];
 
 			if ( $fallback_used && 'wordyeah' !== $engine_id ) {
+				$configured_fallback = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+				$wy_engine           = $this->get_engine( 'wordyeah' );
+				if ( 'wordyeah' !== $configured_fallback || null === $wy_engine || ! $wy_engine->is_configured() ) {
+					return array(
+						'success'         => false,
+						'engine'          => $engine_id,
+						'error_code'      => 'fallback_disabled',
+						'error_message'   => 'Client fallback engine is disabled or not configured.',
+						'transport_error' => false,
+					);
+				}
+
 				$wy_token = $this->extract_wordyeah_token( $token, $payload );
 				if ( '' !== $wy_token ) {
 					$engine_id = 'wordyeah';
@@ -167,6 +285,17 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				&& '0' !== (string) $payload['wpcaptcha_fallback_used'];
 
 			if ( $fallback_used && 'wordyeah' !== $engine_id ) {
+				$configured_fallback = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+				$wy_engine           = $this->get_engine( 'wordyeah' );
+				if ( 'wordyeah' !== $configured_fallback || null === $wy_engine || ! $wy_engine->is_configured() ) {
+					$this->increment_daily_stat( 'blocked' );
+					return new WP_Error(
+						'wpcaptcha_fallback_disabled',
+						'Client fallback engine is disabled or not configured.',
+						array( 'engine' => $engine_id )
+					);
+				}
+
 				$wy_token = $this->extract_wordyeah_token( $token, $payload );
 				if ( '' !== $wy_token ) {
 					$engine_id = 'wordyeah';
@@ -391,7 +520,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		private function extract_wordyeah_token( $token, array $payload ) {
-			foreach ( array( 'wordyeah_token', 'altcha', 'wpcaptcha_wordyeah_token' ) as $field ) {
+			foreach ( array( 'wordyeah_token', 'wordyeah-token', 'altcha', 'wpcaptcha_wordyeah_token' ) as $field ) {
 				if ( isset( $payload[ $field ] ) && '' !== trim( (string) $payload[ $field ] ) ) {
 					return trim( (string) $payload[ $field ] );
 				}

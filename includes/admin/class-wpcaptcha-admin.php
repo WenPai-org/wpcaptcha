@@ -258,7 +258,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				'turnstile_site_key'      => isset( $data['turnstile_site_key'] ) ? $unslash( $data['turnstile_site_key'] ) : '',
 				'recaptcha_site_key'      => isset( $data['recaptcha_site_key'] ) ? $unslash( $data['recaptcha_site_key'] ) : '',
 			);
-			foreach ( array( 'wordyeah_endpoint', 'wordyeah_fallback_endpoint', 'wordyeah_verify_endpoint', 'wordyeah_fallback_verify_endpoint' ) as $key ) {
+			foreach ( array( 'wordyeah_endpoint', 'wordyeah_fallback_endpoint', 'wordyeah_verify_endpoint', 'wordyeah_fallback_verify_endpoint', 'wordyeah_widget_url', 'wordyeah_fallback_widget_url', 'recaptcha_mode' ) as $key ) {
 				if ( isset( $data[ $key ] ) ) {
 					$payload[ $key ] = $unslash( $data[ $key ] );
 				}
@@ -285,24 +285,60 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			return $this->options->update( array( 'enabled_forms' => $enabled ) );
 		}
 
-		private function run_node_probe() {
-			$targets = array(
-				array( 'label' => 'captcha.wenpai.net（无言主节点）', 'url' => 'https://captcha.wenpai.net/healthz' ),
-				array( 'label' => 'captcha.wuyan.org（无言备用节点）', 'url' => 'https://captcha.wuyan.org/healthz' ),
+		/**
+		 * Build dynamic /healthz probe targets from configured WordYeah endpoints.
+		 *
+		 * @return array
+		 */
+		public function get_probe_targets() {
+			$settings     = $this->options->get_all();
+			$primary_src  = ! empty( $settings['wordyeah_verify_endpoint'] ) ? (string) $settings['wordyeah_verify_endpoint'] : (string) $settings['wordyeah_endpoint'];
+			$fallback_src = ! empty( $settings['wordyeah_fallback_verify_endpoint'] ) ? (string) $settings['wordyeah_fallback_verify_endpoint'] : (string) $settings['wordyeah_fallback_endpoint'];
+
+			$primary  = self::build_healthz_target( $primary_src, 'https://captcha.wenpai.net/healthz', '无言主节点' );
+			$fallback = self::build_healthz_target( $fallback_src, 'https://captcha.wuyan.org/healthz', '无言备用节点' );
+
+			$targets = array( $primary );
+			if ( $fallback['url'] !== $primary['url'] ) {
+				$targets[] = $fallback;
+			}
+			return $targets;
+		}
+
+		private static function build_healthz_target( $endpoint_url, $default_url, $role_label ) {
+			$parts = parse_url( (string) $endpoint_url );
+			if ( is_array( $parts ) && ! empty( $parts['scheme'] ) && ! empty( $parts['host'] ) ) {
+				$port = ! empty( $parts['port'] ) ? ':' . (int) $parts['port'] : '';
+				$host = (string) $parts['host'];
+				$url  = $parts['scheme'] . '://' . $host . $port . '/healthz';
+				return array(
+					'label' => $host . '（' . $role_label . '）',
+					'url'   => $url,
+				);
+			}
+			$fallback_host = (string) parse_url( $default_url, PHP_URL_HOST );
+			return array(
+				'label' => $fallback_host . '（' . $role_label . '）',
+				'url'   => $default_url,
 			);
+		}
+
+		private function run_node_probe() {
+			$targets = $this->get_probe_targets();
+			$timeout = max( 1, (int) $this->options->get( 'server_timeout_sec', 3 ) );
 			$nodes   = array();
 			$all_ok  = true;
 			foreach ( $targets as $target ) {
 				$start = microtime( true );
-				$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => 3 ) ) : null;
+				$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => $timeout ) ) : null;
 				$ms    = (int) round( ( microtime( true ) - $start ) * 1000 );
 				if ( null === $resp || ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) ) {
 					$err     = is_object( $resp ) && method_exists( $resp, 'get_error_message' ) ? $resp->get_error_message() : '请求失败';
 					$all_ok  = false;
 					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => 0, 'latency_ms' => $ms, 'ok' => false, 'state' => 'bad', 'state_label' => '不可达', 'detail' => $err );
 				} else {
-					$code    = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 200;
-					$ok      = $code > 0 && $code < 500;
+					$code    = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 0;
+					$ok      = $code >= 200 && $code < 300;
 					$all_ok  = $all_ok && $ok;
 					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => $code, 'latency_ms' => $ms, 'ok' => $ok, 'state' => $ok ? 'ok' : 'bad', 'state_label' => $ok ? '正常' : '异常', 'detail' => sprintf( 'HTTP %d · %dms', $code, $ms ) );
 				}

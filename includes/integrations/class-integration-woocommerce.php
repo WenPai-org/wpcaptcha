@@ -56,9 +56,9 @@ class WPCaptcha_Integration_WooCommerce {
 		add_action( 'woocommerce_register_form', array( $this, 'render_register' ) );
 		add_filter( 'woocommerce_process_registration_errors', array( $this, 'verify_register' ), 10, 4 );
 
-		// WooCommerce Lost Password.
+		// WooCommerce Lost Password (priority 5 runs before WP Core's priority 10).
 		add_action( 'woocommerce_lostpassword_form', array( $this, 'render_lostpassword' ) );
-		add_action( 'lostpassword_post', array( $this, 'verify_lostpassword' ), 10, 2 );
+		add_action( 'lostpassword_post', array( $this, 'verify_lostpassword' ), 5, 2 );
 
 		// WooCommerce Classic Checkout.
 		add_action( 'woocommerce_review_order_before_submit', array( $this, 'render_checkout' ) );
@@ -71,6 +71,9 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_login() {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'woocommerce_login',
@@ -88,13 +91,19 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return WP_Error
 	 */
 	public function verify_login( $validation_error, $username = '', $password = '' ) {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return $validation_error;
+		}
+
 		$check = $this->manager->verify_request(
 			array(
 				'scene'  => 'woocommerce_login',
 				'action' => 'woo_login',
 			)
 		);
-		if ( true !== $check && is_object( $validation_error ) && method_exists( $validation_error, 'add' ) ) {
+		if ( true === $check ) {
+			$this->manager->mark_flow_verified( 'login' );
+		} elseif ( is_object( $validation_error ) && method_exists( $validation_error, 'add' ) ) {
 			$validation_error->add( 'wpcaptcha_woo_login_failed', $this->manager->get_error_message( $check ) );
 		}
 		return $validation_error;
@@ -106,6 +115,9 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_register() {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'woocommerce_register',
@@ -124,6 +136,10 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return WP_Error
 	 */
 	public function verify_register( $validation_error, $username = '', $password = '', $email = '' ) {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return $validation_error;
+		}
+
 		$check = $this->manager->verify_request(
 			array(
 				'scene'  => 'woocommerce_register',
@@ -142,6 +158,9 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_lostpassword() {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'woocommerce_lostpassword',
@@ -158,6 +177,10 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function verify_lostpassword( $errors, $user_data = false ) {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
+
 		if ( ! isset( $_POST['wc_reset_password'] ) ) {
 			return;
 		}
@@ -168,7 +191,9 @@ class WPCaptcha_Integration_WooCommerce {
 				'action' => 'woo_lostpassword',
 			)
 		);
-		if ( true !== $check && is_object( $errors ) && method_exists( $errors, 'add' ) ) {
+		if ( true === $check ) {
+			$this->manager->mark_flow_verified( 'lostpassword' );
+		} elseif ( is_object( $errors ) && method_exists( $errors, 'add' ) ) {
 			$errors->add( 'wpcaptcha_woo_lostpassword_failed', $this->manager->get_error_message( $check ) );
 		}
 	}
@@ -179,6 +204,9 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function render_checkout() {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'woocommerce_checkout',
@@ -193,6 +221,10 @@ class WPCaptcha_Integration_WooCommerce {
 	 * @return void
 	 */
 	public function verify_checkout() {
+		if ( ! $this->manager->is_enabled( 'woocommerce' ) ) {
+			return;
+		}
+
 		$check = $this->manager->verify_request(
 			array(
 				'scene'  => 'woocommerce_checkout',

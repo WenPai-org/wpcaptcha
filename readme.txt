@@ -4,7 +4,7 @@ Tags: captcha, anti-spam, wordyeah, turnstile, recaptcha
 Requires at least: 6.2
 Tested up to: 6.8
 Requires PHP: 7.4
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -22,7 +22,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 * **Turnstile 与 reCAPTCHA.net 3.5 秒前端自动兜底**：支持 Cloudflare Turnstile 与 Google reCAPTCHA（默认使用官方 `recaptcha.net` 域名，严禁任何第三方反代）。当海外验证脚本在 3.5 秒内无法加载或超时，前端自动无缝切换至无言验证，不中断访客提交。
 * **3 秒服务端熔断与 Fail-Open L1 防锁死保护**：上游校验接口超时 3 秒即触发熔断计数，连续异常自动进入冷却期并切换至本地 Fail-Open L1 防线（蜜罐字段 + HMAC 签名最短提交时长校验 + WordPress Nonce），防止管理员与正常访客被锁在站点之外。
 * **5 大表单原生集成**：覆盖 WordPress 核心表单（登录、注册、找回密码、评论）、WooCommerce、Contact Form 7、WPForms 与 Elementor Pro Forms，并按需懒加载前端脚本。
-* **安全旁路机制**：自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK` / `wc-api`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
+* **安全旁路机制**：自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
 * **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0 打造的 4 标签页（概览、引擎与灾备、表单防护、诊断与日志）控制台，内置双节点实时连通性探测、脱敏 JSON 配置导出与白标模式支持。
 * **开发者与自动化友好**：提供标准 `PLUGIN-INTEROP.md` PHP 公开接口、`wp wpcaptcha` WP-CLI 命令（`status`、`doctor`、`reset-circuit`）及 WordPress 7.0 Abilities API（`wpcaptcha/get-status`、`wpcaptcha/verify-token`）。
 
@@ -33,7 +33,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 == Installation ==
 
-1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.0.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
+1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.1.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
 2. 进入「文派验证码」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
 3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
 4. 在「诊断与日志」标签页点击「立即探测节点」，确认主备节点连通性正常。
@@ -60,6 +60,13 @@ WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在�
 * `wp wpcaptcha reset-circuit`
 
 == Changelog ==
+
+= 1.0.1 =
+* Security: Removed `?wc-api=1` universal query bypass and unverified WooCommerce POST parameter bypasses; added internal per-request verified-flow guard.
+* Security: Enforced required `wpcaptcha_ts` and `wpcaptcha_l1_nonce` fields in Fail-Open L1 validation and server-side enforcement of `fallback_engine === 'none'`.
+* Fixed frontend widget rendering and asset enqueue pipeline (`.wpcaptcha-box`, `/v1/public/widget.js`, bundled local `wordyeah-challenge.min.js` fallback, and option key alignment).
+* Unified admin "Form Protection" (`enabled_forms`) toggles with runtime integrations and preserved all engine/CLI/uninstall keys during option sanitization.
+* Fixed Turnstile async `error-callback` fallback, reCAPTCHA v3/v2 and `recaptcha.net` mirror alignment, WordYeah `action` + `inputName`, AJAX form resets, circuit breaker recovery, Multisite option reading, WPForms load order, REST comments, health checks, and release ZIP filtering.
 
 = 1.0.0 =
 * Initial commercial release of WPCaptcha.

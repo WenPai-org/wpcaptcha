@@ -55,8 +55,35 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function is_configured() {
-			$endpoint = (string) $this->options->get( 'wordyeah_verify_endpoint', self::DEFAULT_VERIFY_URL );
-			return '' !== trim( $endpoint );
+			$endpoint = trim( (string) $this->options->get( 'wordyeah_verify_endpoint', self::DEFAULT_VERIFY_URL ) );
+			$site_key = trim( (string) $this->options->get( 'wordyeah_site_key', '' ) );
+			$secret   = trim( (string) $this->options->get( 'wordyeah_secret_key', '' ) );
+
+			return '' !== $endpoint && '' !== $site_key && '' !== $secret;
+		}
+
+		/**
+		 * Return the local bundled wordyeah-challenge.min.js URL if present on disk, or empty string otherwise.
+		 *
+		 * @return string
+		 */
+		public static function get_local_widget_url() {
+			$plugin_dir = defined( 'WPCAPTCHA_DIR' ) ? rtrim( WPCAPTCHA_DIR, '/\\' ) . '/' : dirname( dirname( __DIR__ ) ) . '/';
+			$rel_path   = 'assets/js/wordyeah-challenge.min.js';
+			if ( ! file_exists( $plugin_dir . $rel_path ) ) {
+				return '';
+			}
+
+			$base_url = '';
+			if ( defined( 'WPCAPTCHA_URL' ) && '' !== (string) WPCAPTCHA_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_URL, '/' ) . '/';
+			} elseif ( defined( 'WPCAPTCHA_PLUGIN_URL' ) && '' !== (string) WPCAPTCHA_PLUGIN_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_PLUGIN_URL, '/' ) . '/';
+			} elseif ( function_exists( 'plugins_url' ) ) {
+				$base_url = rtrim( plugins_url( '../../', __FILE__ ), '/' ) . '/';
+			}
+
+			return '' !== $base_url ? $base_url . $rel_path : '';
 		}
 
 		/**
@@ -70,20 +97,25 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function render_widget( array $args = array() ) {
-			$site_key          = (string) $this->options->get( 'wordyeah_site_key', '' );
-			$endpoint          = (string) $this->options->get( 'wordyeah_endpoint', '' );
-			$fallback_endpoint = (string) $this->options->get( 'wordyeah_fallback_endpoint', '' );
-			$widget_url        = (string) $this->options->get( 'wordyeah_widget_url', '' );
-			$timeout_ms        = (int) $this->options->get( 'client_timeout_ms', 3500 );
-			$action            = self::extract_action( $args );
-			$action_attr       = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
+			$site_key            = (string) $this->options->get( 'wordyeah_site_key', '' );
+			$endpoint            = (string) $this->options->get( 'wordyeah_endpoint', 'https://captcha.wenpai.net/v1/public/challenge/issue' );
+			$fallback_endpoint   = (string) $this->options->get( 'wordyeah_fallback_endpoint', 'https://captcha.wuyan.org/v1/public/challenge/issue' );
+			$widget_url          = (string) $this->options->get( 'wordyeah_widget_url', 'https://captcha.wenpai.net/v1/public/widget.js' );
+			$fallback_widget_url = (string) $this->options->get( 'wordyeah_fallback_widget_url', 'https://captcha.wuyan.org/v1/public/widget.js' );
+			$local_widget_url    = self::get_local_widget_url();
+			$timeout_ms          = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$action              = self::extract_action( $args );
+			$action_attr         = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
+			$local_attr          = '' !== $local_widget_url ? sprintf( ' data-local-widget-url="%s"', self::esc_attr_safe( $local_widget_url ) ) : '';
 
 			return sprintf(
-				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-timeout-ms="%d"%s></div>',
+				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-fallback-widget-url="%s"%s data-timeout-ms="%d"%s></div>',
 				self::esc_attr_safe( $site_key ),
 				self::esc_attr_safe( $endpoint ),
 				self::esc_attr_safe( $fallback_endpoint ),
 				self::esc_attr_safe( $widget_url ),
+				self::esc_attr_safe( $fallback_widget_url ),
+				$local_attr,
 				$timeout_ms,
 				$action_attr
 			);
@@ -412,6 +444,9 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			if ( '' !== $provider ) {
 				$payload['provider'] = $provider;
 			}
+			if ( ! empty( $context['remote_ip'] ) && is_string( $context['remote_ip'] ) ) {
+				$payload['remoteip'] = $context['remote_ip'];
+			}
 			$body_json = json_encode( $payload );
 			if ( ! is_string( $body_json ) || '' === $body_json ) {
 				return array(
@@ -420,6 +455,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 					'error_code'      => 'invalid_token_encoding',
 					'error_message'   => 'WordYeah verification token contains invalid UTF-8 encoding.',
 					'transport_error' => false,
+					'upstream_ok'     => false,
 					'http_status'     => 0,
 					'endpoint'        => '',
 				);
@@ -439,9 +475,9 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			if ( ! empty( $agent_headers['has_rfc9421'] ) ) {
 				$headers['Signature-Input'] = (string) $agent_headers['signature_input'];
 				$headers['Signature']       = (string) $agent_headers['signature'];
-			}
-			if ( ! empty( $agent_headers['signature_agent'] ) ) {
-				$headers['Signature-Agent'] = (string) $agent_headers['signature_agent'];
+				if ( ! empty( $agent_headers['signature_agent'] ) ) {
+					$headers['Signature-Agent'] = (string) $agent_headers['signature_agent'];
+				}
 			}
 			$headers = self::sanitize_headers( $headers );
 
@@ -517,6 +553,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 						'error_code'      => 'invalid_response_signature',
 						'error_message'   => 'WordYeah upstream response signature is invalid.',
 						'transport_error' => false,
+						'upstream_ok'     => true,
 						'http_status'     => $status,
 						'endpoint'        => $endpoint,
 					);
@@ -534,6 +571,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 					'error_code'      => '',
 					'error_message'   => '',
 					'transport_error' => false,
+					'upstream_ok'     => true,
 					'http_status'     => $status,
 					'endpoint'        => $endpoint,
 					'principal_type'  => $meta['principal_type'],
@@ -556,6 +594,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				'error_code'      => 'verification_failed',
 				'error_message'   => $err_msg,
 				'transport_error' => false,
+				'upstream_ok'     => true,
 				'http_status'     => $status,
 				'endpoint'        => $endpoint,
 				'principal_type'  => $meta['principal_type'],
