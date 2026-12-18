@@ -1,0 +1,258 @@
+<?php
+/**
+ * Google reCAPTCHA engine using official recaptcha.net mirror by default (never reverse-proxied).
+ *
+ * @package WPCaptcha
+ */
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+	exit;
+}
+
+if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
+
+	class WPCaptcha_Engine_Recaptcha implements WPCaptcha_Engine_Interface {
+
+		const CN_SCRIPT_URL     = 'https://www.recaptcha.net/recaptcha/api.js';
+		const CN_VERIFY_URL     = 'https://www.recaptcha.net/recaptcha/api/siteverify';
+		const GLOBAL_SCRIPT_URL = 'https://www.google.com/recaptcha/api.js';
+		const GLOBAL_VERIFY_URL = 'https://www.google.com/recaptcha/api/siteverify';
+
+		/**
+		 * Options repository.
+		 *
+		 * @var WPCaptcha_Options
+		 */
+		private $options;
+
+		/**
+		 * Constructor.
+		 *
+		 * @param WPCaptcha_Options $options Options repository.
+		 */
+		public function __construct( WPCaptcha_Options $options ) {
+			$this->options = $options;
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_id() {
+			return 'recaptcha';
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_label() {
+			return 'Google reCAPTCHA (recaptcha.net)';
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function is_configured() {
+			$site_key = trim( (string) $this->options->get( 'recaptcha_site_key', '' ) );
+			$secret   = trim( (string) $this->options->get( 'recaptcha_secret_key', '' ) );
+
+			return '' !== $site_key && '' !== $secret;
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_token_field_name() {
+			return 'g-recaptcha-response';
+		}
+
+		/**
+		 * Return the active official verification URL (recaptcha.net when CN mirror enabled).
+		 *
+		 * @return string
+		 */
+		public function get_verify_url() {
+			$use_cn = (bool) $this->options->get( 'recaptcha_use_cn_mirror', true );
+			return $use_cn ? self::CN_VERIFY_URL : self::GLOBAL_VERIFY_URL;
+		}
+
+		/**
+		 * Return the active official script URL (recaptcha.net when CN mirror enabled).
+		 *
+		 * @return string
+		 */
+		public function get_script_url() {
+			$use_cn = (bool) $this->options->get( 'recaptcha_use_cn_mirror', true );
+			return $use_cn ? self::CN_SCRIPT_URL : self::GLOBAL_SCRIPT_URL;
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function render_widget( array $args = array() ) {
+			$site_key   = (string) $this->options->get( 'recaptcha_site_key', '' );
+			$timeout_ms = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$fallback   = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$action     = isset( $args['action'] ) ? (string) $args['action'] : 'default';
+
+			return sprintf(
+				'<div class="wpcaptcha-widget wpcaptcha-engine-recaptcha g-recaptcha" data-engine="recaptcha" data-sitekey="%s" data-script-url="%s" data-timeout-ms="%d" data-fallback-engine="%s" data-action="%s"></div>',
+				self::esc_attr_safe( $site_key ),
+				self::esc_attr_safe( $this->get_script_url() ),
+				$timeout_ms,
+				self::esc_attr_safe( $fallback ),
+				self::esc_attr_safe( $action )
+			);
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function verify( $token, array $context = array() ) {
+			$verify_url = $this->get_verify_url();
+			$token      = trim( (string) $token );
+
+			if ( '' === $token ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'missing_token',
+					'error_message'   => 'Missing reCAPTCHA response token.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			$secret = trim( (string) $this->options->get( 'recaptcha_secret_key', '' ) );
+			if ( '' === $secret ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'missing_secret',
+					'error_message'   => 'reCAPTCHA secret key is not configured.',
+					'transport_error' => false,
+					'http_status'     => 0,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			if ( ! function_exists( 'wp_remote_post' ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'http_client_missing',
+					'error_message'   => 'WordPress HTTP API is unavailable.',
+					'transport_error' => true,
+					'http_status'     => 0,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			$timeout = (int) $this->options->get( 'server_timeout_sec', 3 );
+			$body    = array(
+				'secret'   => $secret,
+				'response' => $token,
+			);
+			if ( ! empty( $context['remote_ip'] ) && is_string( $context['remote_ip'] ) ) {
+				$body['remoteip'] = $context['remote_ip'];
+			}
+
+			$response = wp_remote_post(
+				$verify_url,
+				array(
+					'timeout' => max( 1, $timeout ),
+					'body'    => $body,
+				)
+			);
+
+			if ( function_exists( 'is_wp_error' ) && is_wp_error( $response ) ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'upstream_timeout',
+					'error_message'   => $response->get_error_message(),
+					'transport_error' => true,
+					'http_status'     => 0,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			$status = function_exists( 'wp_remote_retrieve_response_code' )
+				? (int) wp_remote_retrieve_response_code( $response )
+				: 0;
+
+			if ( $status >= 500 || 0 === $status ) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'upstream_5xx',
+					'error_message'   => sprintf( 'reCAPTCHA upstream returned HTTP %d.', $status ),
+					'transport_error' => true,
+					'http_status'     => $status,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			$raw_body = function_exists( 'wp_remote_retrieve_body' )
+				? (string) wp_remote_retrieve_body( $response )
+				: '';
+			$decoded  = json_decode( $raw_body, true );
+
+			if ( is_array( $decoded ) && ! empty( $decoded['success'] ) ) {
+				$min_score = (float) $this->options->get( 'recaptcha_min_score', 0.5 );
+				if ( isset( $decoded['score'] ) && (float) $decoded['score'] < $min_score ) {
+					return array(
+						'success'         => false,
+						'engine'          => $this->get_id(),
+						'error_code'      => 'low_score',
+						'error_message'   => 'reCAPTCHA score below threshold.',
+						'transport_error' => false,
+						'http_status'     => $status,
+						'endpoint'        => $verify_url,
+					);
+				}
+
+				return array(
+					'success'         => true,
+					'engine'          => $this->get_id(),
+					'error_code'      => '',
+					'error_message'   => '',
+					'transport_error' => false,
+					'http_status'     => $status,
+					'endpoint'        => $verify_url,
+				);
+			}
+
+			return array(
+				'success'         => false,
+				'engine'          => $this->get_id(),
+				'error_code'      => 'verification_failed',
+				'error_message'   => 'reCAPTCHA verification failed.',
+				'transport_error' => false,
+				'http_status'     => $status,
+				'endpoint'        => $verify_url,
+			);
+		}
+
+		/**
+		 * {@inheritdoc}
+		 */
+		public function get_health_endpoints() {
+			return array( $this->get_script_url() );
+		}
+
+		/**
+		 * Safe attribute escaping.
+		 *
+		 * @param string $value Raw value.
+		 * @return string
+		 */
+		private static function esc_attr_safe( $value ) {
+			if ( function_exists( 'esc_attr' ) ) {
+				return esc_attr( $value );
+			}
+
+			return htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
+		}
+	}
+}

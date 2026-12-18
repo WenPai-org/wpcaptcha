@@ -1,0 +1,442 @@
+<?php
+/**
+ * Multi-engine captcha dispatcher with 3s circuit breaker, client fallback routing,
+ * AI Agent policy filter/action hooks, Fail-Open L1 protection, and zero-PII daily metrics.
+ *
+ * @package WPCaptcha
+ */
+
+if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
+	exit;
+}
+
+if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
+
+	class WPCaptcha_Engine_Manager {
+
+		const CB_TRANSIENT_PREFIX = 'wpcaptcha_cb_';
+		const DAILY_STATS_OPTION  = 'wpcaptcha_daily_stats';
+		const FAILOPEN_COUNT_OPT  = 'wpcaptcha_failopen_count';
+		const MAX_STATS_DAYS      = 30;
+
+		/** @var WPCaptcha_Options */
+		private $options;
+
+		/** @var WPCaptcha_FailOpen_L1 */
+		private $failopen_l1;
+
+		/** @var array */
+		private $engines = array();
+
+		public function __construct( WPCaptcha_Options $options, WPCaptcha_FailOpen_L1 $failopen_l1 ) {
+			$this->options     = $options;
+			$this->failopen_l1 = $failopen_l1;
+
+			$this->register_engine( new WPCaptcha_Engine_WordYeah( $options ) );
+			$this->register_engine( new WPCaptcha_Engine_Turnstile( $options ) );
+			$this->register_engine( new WPCaptcha_Engine_Recaptcha( $options ) );
+		}
+
+		public function register_engine( WPCaptcha_Engine_Interface $engine ) {
+			$this->engines[ $engine->get_id() ] = $engine;
+		}
+
+		public function get_engine( $engine_id ) {
+			$engine_id = (string) $engine_id;
+			return isset( $this->engines[ $engine_id ] ) ? $this->engines[ $engine_id ] : null;
+		}
+
+		public function get_engines() {
+			return $this->engines;
+		}
+
+		public function get_options() {
+			return $this->options;
+		}
+
+		public function get_failopen_l1() {
+			return $this->failopen_l1;
+		}
+
+		/**
+		 * Render primary engine widget along with Fail-Open L1 hidden fields.
+		 *
+		 * @param array $args Rendering arguments.
+		 * @return string
+		 */
+		public function render_widget( array $args = array() ) {
+			$engine_id = isset( $args['engine'] ) && isset( $this->engines[ $args['engine'] ] )
+				? (string) $args['engine']
+				: (string) $this->options->get( 'primary_engine', 'wordyeah' );
+
+			$engine = $this->get_engine( $engine_id );
+			if ( null === $engine ) {
+				$engine = $this->get_engine( 'wordyeah' );
+			}
+
+			$fallback = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$html     = '<div class="wpcaptcha-container" data-primary-engine="' . self::esc_attr_safe( $engine->get_id() ) . '" data-fallback-engine="' . self::esc_attr_safe( $fallback ) . '">';
+			$html    .= $engine->render_widget( $args );
+			$html    .= '<input type="hidden" name="wpcaptcha_fallback_used" value="0" class="wpcaptcha-fallback-flag" />';
+			$html    .= $this->failopen_l1->render_fields( $args );
+			$html    .= '</div>';
+
+			return $html;
+		}
+
+		/**
+		 * Verify a token against the active engine and evaluate AI Agent policy hooks.
+		 * Returns the structured verification result array.
+		 *
+		 * @param string $token   Optional explicit token.
+		 * @param array  $context Optional context (payload, engine, action, headers, now).
+		 * @return array
+		 */
+		public function verify( $token = '', array $context = array() ) {
+			$payload = isset( $context['payload'] ) && is_array( $context['payload'] )
+				? $context['payload']
+				: ( isset( $_POST ) && is_array( $_POST ) ? $_POST : array() );
+
+			$primary_engine = (string) $this->options->get( 'primary_engine', 'wordyeah' );
+			$engine_id      = isset( $context['engine'] ) && isset( $this->engines[ $context['engine'] ] )
+				? (string) $context['engine']
+				: $primary_engine;
+
+			$fallback_used = ! empty( $payload['wpcaptcha_fallback_used'] )
+				&& '0' !== (string) $payload['wpcaptcha_fallback_used'];
+
+			if ( $fallback_used && 'wordyeah' !== $engine_id ) {
+				$wy_token = $this->extract_wordyeah_token( $token, $payload );
+				if ( '' !== $wy_token ) {
+					$engine_id = 'wordyeah';
+					$token     = $wy_token;
+				}
+			}
+
+			$engine = $this->get_engine( $engine_id );
+			if ( null === $engine ) {
+				return array(
+					'success'         => false,
+					'engine'          => $engine_id,
+					'error_code'      => 'unknown_engine',
+					'error_message'   => sprintf( 'Unknown captcha engine: %s.', $engine_id ),
+					'transport_error' => false,
+				);
+			}
+
+			$resolved_token = is_scalar( $token ) && '' !== trim( (string) $token )
+				? trim( (string) $token )
+				: ( is_scalar( $token ) ? $this->extract_engine_token( $engine, $payload ) : $token );
+
+			if (
+				'wordyeah' !== $engine_id
+				&& ! isset( $context['engine'] )
+				&& is_string( $resolved_token )
+				&& '' === $resolved_token
+				&& isset( $this->engines['wordyeah'] )
+				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
+				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
+			) {
+				$engine_id = 'wordyeah';
+				$engine    = $this->get_engine( 'wordyeah' );
+			}
+
+			return $this->run_engine_verify_with_hooks( $engine, $resolved_token, $context );
+		}
+
+		/**
+		 * Verify a submitted captcha request with fallback routing, circuit breaker, and Fail-Open L1.
+		 * Always returns true on success or WP_Error on failure.
+		 *
+		 * @param string $token   Optional explicit token.
+		 * @param array  $context Optional context (payload, engine, action, headers, now).
+		 * @return true|WP_Error
+		 */
+		public function verify_request( $token = '', array $context = array() ) {
+			$payload = isset( $context['payload'] ) && is_array( $context['payload'] )
+				? $context['payload']
+				: ( isset( $_POST ) && is_array( $_POST ) ? $_POST : array() );
+
+			$primary_engine = (string) $this->options->get( 'primary_engine', 'wordyeah' );
+			$engine_id      = isset( $context['engine'] ) && isset( $this->engines[ $context['engine'] ] )
+				? (string) $context['engine']
+				: $primary_engine;
+
+			// Client fallback routing: Turnstile/reCAPTCHA timed out on client and switched to WordYeah.
+			$fallback_used = ! empty( $payload['wpcaptcha_fallback_used'] )
+				&& '0' !== (string) $payload['wpcaptcha_fallback_used'];
+
+			if ( $fallback_used && 'wordyeah' !== $engine_id ) {
+				$wy_token = $this->extract_wordyeah_token( $token, $payload );
+				if ( '' !== $wy_token ) {
+					$engine_id = 'wordyeah';
+					$token     = $wy_token;
+					$this->increment_daily_stat( 'fallback_triggered' );
+				}
+			}
+
+			$engine = $this->get_engine( $engine_id );
+			if ( null === $engine ) {
+				$this->increment_daily_stat( 'blocked' );
+				return new WP_Error( 'wpcaptcha_unknown_engine', sprintf( 'Unknown captcha engine: %s.', $engine_id ) );
+			}
+
+			$resolved_token = '' !== trim( (string) $token )
+				? trim( (string) $token )
+				: $this->extract_engine_token( $engine, $payload );
+
+			if (
+				'wordyeah' !== $engine_id
+				&& ! isset( $context['engine'] )
+				&& '' === $resolved_token
+				&& isset( $this->engines['wordyeah'] )
+				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
+				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
+			) {
+				$engine_id = 'wordyeah';
+				$engine    = $this->get_engine( 'wordyeah' );
+			}
+
+			// Short-circuit before calling a known-failing upstream.
+			if ( $this->is_circuit_open( $engine_id ) ) {
+				return $this->handle_upstream_outage( $engine_id, $payload, 'circuit_open', $context );
+			}
+
+			$result = $this->run_engine_verify_with_hooks( $engine, $resolved_token, $context );
+
+			if ( ! empty( $result['success'] ) ) {
+				$this->record_engine_success( $engine_id );
+				$this->increment_daily_stat( 'verified' );
+				return true;
+			}
+
+			if ( ! empty( $result['upstream_ok'] ) ) {
+				$this->record_engine_success( $engine_id );
+			}
+
+			if ( ! empty( $result['transport_error'] ) ) {
+				$reason = ! empty( $result['error_code'] ) ? (string) $result['error_code'] : 'transport_error';
+				$this->record_engine_failure( $engine_id, $reason );
+				return $this->handle_upstream_outage( $engine_id, $payload, $reason, $context );
+			}
+
+			$this->increment_daily_stat( 'blocked' );
+			$code = ! empty( $result['error_code'] ) ? 'wpcaptcha_' . (string) $result['error_code'] : 'wpcaptcha_verification_failed';
+			$msg  = ! empty( $result['error_message'] ) ? (string) $result['error_message'] : 'Captcha verification failed.';
+
+			return new WP_Error( $code, $msg, array( 'engine' => $engine_id ) );
+		}
+
+		/**
+		 * Execute engine->verify() and apply verified AI agent filter/action hooks on success.
+		 *
+		 * @param WPCaptcha_Engine_Interface $engine         Target captcha engine.
+		 * @param mixed                      $resolved_token Resolved token.
+		 * @param array                      $context        Verification context.
+		 * @return array
+		 */
+		private function run_engine_verify_with_hooks( WPCaptcha_Engine_Interface $engine, $resolved_token, array $context ) {
+			$result = $engine->verify( $resolved_token, $context );
+			if ( empty( $result['success'] ) ) {
+				return $result;
+			}
+
+			if ( isset( $result['principal_type'] ) && 'verified_agent' === $result['principal_type'] ) {
+				$agent_id = isset( $result['agent_id'] ) ? (string) $result['agent_id'] : '';
+				$allowed  = true;
+
+				if ( function_exists( 'apply_filters' ) ) {
+					$allowed = (bool) apply_filters( 'wpcaptcha_allow_verified_agent', true, $agent_id, $result, $context );
+				}
+
+				if ( ! $allowed ) {
+					$result['success']         = false;
+					$result['error_code']      = 'agent_blocked_by_filter';
+					$result['error_message']   = 'Verified AI agent blocked by site policy filter.';
+					$result['transport_error'] = false;
+					$result['upstream_ok']     = true;
+					return $result;
+				}
+
+				if ( function_exists( 'do_action' ) ) {
+					do_action( 'wpcaptcha_agent_verified', $agent_id, $result, $context );
+				}
+			}
+
+			return $result;
+		}
+
+		public function is_circuit_open( $engine_id ) {
+			$state = $this->get_circuit_state( $engine_id );
+			return ! empty( $state['open_until'] ) && (int) $state['open_until'] > time();
+		}
+
+		public function record_engine_failure( $engine_id, $reason ) {
+			$threshold = (int) $this->options->get( 'circuit_breaker_threshold', 3 );
+			$cooldown  = (int) $this->options->get( 'circuit_breaker_cooldown_sec', 60 );
+			$now       = time();
+
+			$state               = $this->get_circuit_state( $engine_id );
+			$state['failures']   = (int) $state['failures'] + 1;
+			$state['last_error'] = (string) $reason;
+			$state['updated_at'] = $now;
+
+			if ( $state['failures'] >= $threshold ) {
+				$state['opened_at']  = $now;
+				$state['open_until'] = $now + $cooldown;
+			}
+
+			if ( function_exists( 'set_transient' ) ) {
+				set_transient( self::CB_TRANSIENT_PREFIX . $engine_id, $state, max( $cooldown * 2, 300 ) );
+			}
+
+			return $state;
+		}
+
+		public function record_engine_success( $engine_id ) {
+			if ( function_exists( 'delete_transient' ) ) {
+				delete_transient( self::CB_TRANSIENT_PREFIX . $engine_id );
+			}
+		}
+
+		public function reset_circuit( $engine_id = '' ) {
+			$targets = '' !== $engine_id && isset( $this->engines[ $engine_id ] )
+				? array( $engine_id )
+				: array_keys( $this->engines );
+
+			foreach ( $targets as $id ) {
+				$this->record_engine_success( $id );
+			}
+
+			return $targets;
+		}
+
+		public function get_circuit_status() {
+			$now    = time();
+			$report = array();
+
+			foreach ( array_keys( $this->engines ) as $id ) {
+				$state     = $this->get_circuit_state( $id );
+				$open      = ! empty( $state['open_until'] ) && (int) $state['open_until'] > $now;
+				$remaining = $open ? max( 0, (int) $state['open_until'] - $now ) : 0;
+
+				$report[ $id ] = array(
+					'state'                => $open ? 'open' : 'closed',
+					'consecutive_failures' => (int) $state['failures'],
+					'cooldown_remaining_s' => $remaining,
+					'last_error'           => (string) $state['last_error'],
+				);
+			}
+
+			return $report;
+		}
+
+		public function get_daily_stats( $date = '' ) {
+			$day     = '' !== $date ? (string) $date : gmdate( 'Y-m-d' );
+			$default = array(
+				'date'               => $day,
+				'verified'           => 0,
+				'blocked'            => 0,
+				'fallback_triggered' => 0,
+				'failopen_passed'    => 0,
+			);
+			$all = function_exists( 'get_option' ) ? get_option( self::DAILY_STATS_OPTION, array() ) : array();
+			if ( ! is_array( $all ) || ! isset( $all[ $day ] ) || ! is_array( $all[ $day ] ) ) {
+				return $default;
+			}
+
+			return array_merge( $default, $all[ $day ] );
+		}
+
+		public function get_failopen_count() {
+			return function_exists( 'get_option' ) ? (int) get_option( self::FAILOPEN_COUNT_OPT, 0 ) : 0;
+		}
+
+		private function handle_upstream_outage( $engine_id, array $payload, $reason, array $context ) {
+			if ( ! (bool) $this->options->get( 'fail_open_l1', true ) ) {
+				$this->increment_daily_stat( 'blocked' );
+				return new WP_Error(
+					'wpcaptcha_upstream_unavailable',
+					'Captcha service is temporarily unavailable.',
+					array( 'engine' => $engine_id, 'reason' => $reason )
+				);
+			}
+
+			$now       = isset( $context['now'] ) ? (float) $context['now'] : null;
+			$l1_result = $this->failopen_l1->verify( $payload, $now );
+
+			if ( true === $l1_result ) {
+				$this->increment_failopen_audit_count();
+				$this->increment_daily_stat( 'failopen_passed' );
+				if ( function_exists( 'do_action' ) ) {
+					do_action( 'wpcaptcha_failopen_passed', $engine_id, $reason );
+				}
+				return true;
+			}
+
+			$this->increment_daily_stat( 'blocked' );
+			return $l1_result;
+		}
+
+		private function get_circuit_state( $engine_id ) {
+			$default = array(
+				'failures'   => 0,
+				'opened_at'  => 0,
+				'open_until' => 0,
+				'last_error' => '',
+				'updated_at' => 0,
+			);
+			$raw = function_exists( 'get_transient' ) ? get_transient( self::CB_TRANSIENT_PREFIX . $engine_id ) : false;
+			return is_array( $raw ) ? array_merge( $default, $raw ) : $default;
+		}
+
+		private function extract_wordyeah_token( $token, array $payload ) {
+			foreach ( array( 'wordyeah_token', 'altcha', 'wpcaptcha_wordyeah_token' ) as $field ) {
+				if ( isset( $payload[ $field ] ) && '' !== trim( (string) $payload[ $field ] ) ) {
+					return trim( (string) $payload[ $field ] );
+				}
+			}
+			return trim( (string) $token );
+		}
+
+		private function extract_engine_token( WPCaptcha_Engine_Interface $engine, array $payload ) {
+			if ( 'wordyeah' === $engine->get_id() ) {
+				return $this->extract_wordyeah_token( '', $payload );
+			}
+			$field = $engine->get_token_field_name();
+			return isset( $payload[ $field ] ) ? trim( (string) $payload[ $field ] ) : '';
+		}
+
+		private function increment_daily_stat( $metric ) {
+			if ( ! function_exists( 'get_option' ) || ! function_exists( 'update_option' ) ) {
+				return;
+			}
+			$day = gmdate( 'Y-m-d' );
+			$all = get_option( self::DAILY_STATS_OPTION, array() );
+			if ( ! is_array( $all ) ) {
+				$all = array();
+			}
+			if ( ! isset( $all[ $day ] ) || ! is_array( $all[ $day ] ) ) {
+				$all[ $day ] = array( 'verified' => 0, 'blocked' => 0, 'fallback_triggered' => 0, 'failopen_passed' => 0 );
+			}
+			if ( isset( $all[ $day ][ $metric ] ) ) {
+				$all[ $day ][ $metric ] = (int) $all[ $day ][ $metric ] + 1;
+			}
+			if ( count( $all ) > self::MAX_STATS_DAYS ) {
+				ksort( $all );
+				$all = array_slice( $all, -self::MAX_STATS_DAYS, null, true );
+			}
+			update_option( self::DAILY_STATS_OPTION, $all );
+		}
+
+		private function increment_failopen_audit_count() {
+			if ( function_exists( 'get_option' ) && function_exists( 'update_option' ) ) {
+				update_option( self::FAILOPEN_COUNT_OPT, (int) get_option( self::FAILOPEN_COUNT_OPT, 0 ) + 1 );
+			}
+		}
+
+		private static function esc_attr_safe( $value ) {
+			return function_exists( 'esc_attr' ) ? esc_attr( $value ) : htmlspecialchars( (string) $value, ENT_QUOTES, 'UTF-8' );
+		}
+	}
+}

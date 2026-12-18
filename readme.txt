@@ -1,0 +1,75 @@
+=== 文派验证码 (WPCaptcha) ===
+Contributors: wenpai
+Tags: captcha, anti-spam, wordyeah, turnstile, recaptcha
+Requires at least: 6.2
+Tested up to: 6.8
+Requires PHP: 7.4
+Stable tag: 1.0.0
+License: GPLv2 or later
+License URI: https://www.gnu.org/licenses/gpl-2.0.html
+
+文派生态多重验证码聚合盾：原生无言 PoW 主验证 + Turnstile/reCAPTCHA.net 3.5 秒自动兜底 + 3 秒熔断 Fail-Open L1 防锁死保护。
+
+== Description ==
+
+**文派验证码（WPCaptcha）** 是面向 WordPress 站点的多重验证码聚合防护插件，专为中国大陆与全球混合访问场景设计，在兼顾高拦截率的同时彻底避免验证码服务不可达导致的登录与表单锁死问题。
+
+**WPCaptcha** is a multi-engine WordPress captcha shield built for both China mainland and global traffic. It combines native WordYeah PoW verification with automatic client fallback, server circuit breaking, and Fail-Open L1 protection so legitimate users are never locked out.
+
+= 核心特性 / Key Features =
+
+* **原生无言验证（WordYeah PoW）主引擎**：内置无言验证双节点（`captcha.wenpai.net` 主节点 + `captcha.wuyan.org` 备用节点），零外部第三方域名依赖，开箱即用。
+* **Turnstile 与 reCAPTCHA.net 3.5 秒前端自动兜底**：支持 Cloudflare Turnstile 与 Google reCAPTCHA（默认使用官方 `recaptcha.net` 域名，严禁任何第三方反代）。当海外验证脚本在 3.5 秒内无法加载或超时，前端自动无缝切换至无言验证，不中断访客提交。
+* **3 秒服务端熔断与 Fail-Open L1 防锁死保护**：上游校验接口超时 3 秒即触发熔断计数，连续异常自动进入冷却期并切换至本地 Fail-Open L1 防线（蜜罐字段 + HMAC 签名最短提交时长校验 + WordPress Nonce），防止管理员与正常访客被锁在站点之外。
+* **5 大表单原生集成**：覆盖 WordPress 核心表单（登录、注册、找回密码、评论）、WooCommerce、Contact Form 7、WPForms 与 Elementor Pro Forms，并按需懒加载前端脚本。
+* **安全旁路机制**：自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK` / `wc-api`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
+* **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0 打造的 4 标签页（概览、引擎与灾备、表单防护、诊断与日志）控制台，内置双节点实时连通性探测、脱敏 JSON 配置导出与白标模式支持。
+* **开发者与自动化友好**：提供标准 `PLUGIN-INTEROP.md` PHP 公开接口、`wp wpcaptcha` WP-CLI 命令（`status`、`doctor`、`reset-circuit`）及 WordPress 7.0 Abilities API（`wpcaptcha/get-status`、`wpcaptcha/verify-token`）。
+
+= WenPai Ecosystem Compatibility =
+
+* Reads shared `wp-china-yes` site binding (`wenpai_site_binding`) in read-only mode for white-label branding and offline-safe entitlement caching (1h fresh + 72h grace).
+* Coexists cleanly with standalone `wordyeah-captcha` (`wordyeah-captcha-wp`) without class or option conflicts.
+
+== Installation ==
+
+1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.0.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
+2. 进入「文派验证码」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
+3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
+4. 在「诊断与日志」标签页点击「立即探测节点」，确认主备节点连通性正常。
+
+== Frequently Asked Questions ==
+
+= 如果 Cloudflare Turnstile 或 Google reCAPTCHA 在国内网络无法加载怎么办？ =
+
+WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在设定时间内未就绪时，前端会自动切换为无言验证（WordYeah PoW）；若后端上游接口同样超时，3 秒熔断器将触发 Fail-Open L1 本地防线（蜜罐 + 签名提交时长 + Nonce），确保真实访客与管理员不会被锁死。
+
+= 使用 reCAPTCHA 时会经过第三方反向代理吗？ =
+
+不会。WPCaptcha 仅使用 Google 官方提供的 `recaptcha.net` 域名，绝不引入任何第三方反代服务。
+
+= 卸载插件会删除文派生态的站点绑定信息吗？ =
+
+不会。`uninstall.php` 仅清理 WPCaptcha 自身的设置、统计计数器与熔断缓存，绝不会触碰 `wp-china-yes` 拥有的 `wenpai_site_binding` 选项。若希望保留插件配置，可在配置中启用 `keep_data_on_uninstall`。
+
+= 如何通过 WP-CLI 排查故障或重置熔断器？ =
+
+在站点根目录运行以下命令即可（所有输出均自动脱敏，不会泄露密钥明文）：
+* `wp wpcaptcha status`
+* `wp wpcaptcha doctor`
+* `wp wpcaptcha reset-circuit`
+
+== Changelog ==
+
+= 1.0.0 =
+* Initial commercial release of WPCaptcha.
+* Added native WordYeah PoW primary engine with dual WenPai/WuYan endpoints.
+* Added Cloudflare Turnstile and Google reCAPTCHA.net engines with 3.5s client-side automatic fallback.
+* Added 3s server-side circuit breaker and Fail-Open L1 local defense (honeypot, HMAC-signed timing, WordPress nonce).
+* Added 5 form integrations: WordPress Core, WooCommerce, Contact Form 7, WPForms, and Elementor Pro Forms.
+* Added WenPai Admin UI 4.0 4-tab workbench, WP-CLI commands, WordPress 7.0 Abilities API, and `PLUGIN-INTEROP.md` contract.
+
+== Upgrade Notice ==
+
+= 1.0.0 =
+Initial release of WPCaptcha with native WordYeah PoW, Turnstile/reCAPTCHA.net 3.5s fallback, and Fail-Open L1 protection.
