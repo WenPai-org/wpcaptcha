@@ -39,6 +39,14 @@ class WPCaptcha_Integration_WP_Core {
 			return;
 		}
 
+		$login_pages_enabled = $this->manager->is_enabled( 'wp_login' )
+			|| $this->manager->is_enabled( 'wp_register' )
+			|| $this->manager->is_enabled( 'wp_lostpassword' );
+
+		if ( $login_pages_enabled ) {
+			add_action( 'login_enqueue_scripts', array( $this, 'enqueue_login_assets' ) );
+		}
+
 		if ( $this->manager->is_enabled( 'wp_login' ) ) {
 			add_action( 'login_form', array( $this, 'render_login' ) );
 			add_filter( 'authenticate', array( $this, 'verify_login' ), 30, 3 );
@@ -58,7 +66,17 @@ class WPCaptcha_Integration_WP_Core {
 			add_action( 'comment_form_after_fields', array( $this, 'render_comment' ) );
 			add_action( 'comment_form_logged_in_after', array( $this, 'render_comment' ) );
 			add_filter( 'preprocess_comment', array( $this, 'verify_comment' ) );
+			add_filter( 'rest_preprocess_comment', array( $this, 'verify_rest_comment' ), 10, 2 );
 		}
+	}
+
+	/**
+	 * Enqueue frontend guard script and styles on wp-login.php pages.
+	 *
+	 * @return void
+	 */
+	public function enqueue_login_assets() {
+		$this->manager->enqueue_assets();
 	}
 
 	/**
@@ -67,6 +85,9 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_login() {
+		if ( ! $this->manager->is_enabled( 'wp_login' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'wp_login',
@@ -87,12 +108,16 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return WP_User|WP_Error|null
 	 */
 	public function verify_login( $user, $username, $password ) {
+		if ( ! $this->manager->is_enabled( 'wp_login' ) ) {
+			return $user;
+		}
+
 		if ( '' === (string) $username && '' === (string) $password ) {
 			return $user;
 		}
 
-		// Avoid double validation when WooCommerce login handler runs its own check.
-		if ( isset( $_POST['woocommerce-login-nonce'] ) ) {
+		// Avoid double validation only after WooCommerce integration actually verified this request.
+		if ( $this->manager->is_flow_verified( 'login' ) ) {
 			return $user;
 		}
 
@@ -122,6 +147,9 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_register() {
+		if ( ! $this->manager->is_enabled( 'wp_register' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'wp_register',
@@ -139,6 +167,10 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return WP_Error
 	 */
 	public function verify_register( $errors, $sanitized_user_login, $user_email ) {
+		if ( ! $this->manager->is_enabled( 'wp_register' ) ) {
+			return $errors;
+		}
+
 		$check = $this->manager->verify_request(
 			array(
 				'scene'  => 'wp_register',
@@ -157,6 +189,9 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_lostpassword() {
+		if ( ! $this->manager->is_enabled( 'wp_lostpassword' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'wp_lostpassword',
@@ -173,8 +208,19 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function verify_lostpassword( $errors, $user_data = false ) {
-		// Skip if WooCommerce lost password handler is already handling this POST.
-		if ( isset( $_POST['wc_reset_password'] ) ) {
+		if ( ! $this->manager->is_enabled( 'wp_lostpassword' ) ) {
+			return;
+		}
+
+		// Skip only if WooCommerce lost-password integration already verified or rejected this request.
+		if ( $this->manager->is_flow_verified( 'lostpassword' ) ) {
+			return;
+		}
+		if (
+			is_object( $errors )
+			&& method_exists( $errors, 'get_error_codes' )
+			&& in_array( 'wpcaptcha_woo_lostpassword_failed', (array) $errors->get_error_codes(), true )
+		) {
 			return;
 		}
 
@@ -195,11 +241,47 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function render_comment() {
+		if ( ! $this->manager->is_enabled( 'wp_comments' ) ) {
+			return;
+		}
 		echo $this->manager->render_widget(
 			array(
 				'scene'  => 'wp_comments',
 				'action' => 'wp_comment',
 			)
+		);
+	}
+
+	/**
+	 * Verify captcha on REST API comment submissions without calling wp_die().
+	 *
+	 * @param array|WP_Error $prepared_comment Prepared comment data.
+	 * @param mixed          $request          REST request object.
+	 * @return array|WP_Error
+	 */
+	public function verify_rest_comment( $prepared_comment, $request = null ) {
+		if ( ! $this->manager->is_enabled( 'wp_comments' ) ) {
+			return $prepared_comment;
+		}
+
+		if ( function_exists( 'is_wp_error' ) && is_wp_error( $prepared_comment ) ) {
+			return $prepared_comment;
+		}
+
+		$check = $this->manager->verify_request(
+			array(
+				'scene'  => 'wp_comments',
+				'action' => 'wp_comment',
+			)
+		);
+		if ( true === $check ) {
+			return $prepared_comment;
+		}
+
+		return new WP_Error(
+			'wpcaptcha_comment_failed',
+			$this->manager->get_error_message( $check ),
+			array( 'status' => 403 )
 		);
 	}
 
@@ -210,6 +292,15 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return array
 	 */
 	public function verify_comment( $commentdata ) {
+		if ( ! $this->manager->is_enabled( 'wp_comments' ) ) {
+			return $commentdata;
+		}
+
+		// REST API comments are verified via rest_preprocess_comment returning WP_Error (never HTML wp_die).
+		if ( defined( 'REST_REQUEST' ) && REST_REQUEST ) {
+			return $commentdata;
+		}
+
 		if ( isset( $commentdata['comment_type'] ) && in_array( $commentdata['comment_type'], array( 'pingback', 'trackback' ), true ) ) {
 			return $commentdata;
 		}

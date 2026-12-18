@@ -241,6 +241,20 @@ assert_true( 'turnstile' === $plugin->options->get( 'primary_engine' ), 'A6.2 Pr
 assert_true( $raw_wy_secret === $plugin->options->get( 'wordyeah_secret_key' ), 'A6.3 Leaving secret blank preserves existing stored secret' );
 assert_true( 'TS_NEW_SECRET_123456' === $plugin->options->get( 'turnstile_secret_key' ), 'A6.4 Non-blank secret updates stored secret' );
 
+// P1-7: Saving engines preserves CLI/uninstall/CF7 keys and persists recaptcha_mode + widget URL.
+$plugin->options->update( array( 'keep_data_on_uninstall' => true, 'cf7_auto_inject' => false, 'wordyeah_provider' => 'altcha-sha256-v1' ) );
+$save_eng2 = $admin->handle_post_actions( array(
+	'wpcaptcha_action'    => 'wpcaptcha_save_engines',
+	'_wpnonce'            => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'      => 'turnstile',
+	'client_fallback'     => '1',
+	'fail_open_l1'        => '1',
+	'recaptcha_mode'      => 'v2',
+	'wordyeah_widget_url' => 'https://captcha.example.org/v1/public/widget.js',
+) );
+assert_true( true === $save_eng2['ok'] && 'v2' === $plugin->options->get( 'recaptcha_mode' ), 'A6.5 Save engines persists recaptcha_mode=v2' );
+assert_true( true === $plugin->options->get( 'keep_data_on_uninstall' ) && false === $plugin->options->get( 'cf7_auto_inject' ) && 'altcha-sha256-v1' === $plugin->options->get( 'wordyeah_provider' ), 'A6.6 Save engines preserves keep_data_on_uninstall, cf7_auto_inject, and wordyeah_provider' );
+
 // 7. Save forms handler.
 $save_forms = $admin->handle_post_actions( array(
 	'wpcaptcha_action' => 'wpcaptcha_save_forms',
@@ -261,6 +275,24 @@ assert_true( 2 === count( $GLOBALS['wp_mock_http_log'] ), 'A8.2 Probe queried bo
 assert_true( 3 === $GLOBALS['wp_mock_http_log'][0]['args']['timeout'], 'A8.3 Probe enforces 3s timeout' );
 $html_tools = render_tab( $admin, 'tools' );
 assert_true( false !== strpos( $html_tools, 'HTTP 200' ), 'A8.4 Tools tab displays probed HTTP 200 latency result' );
+
+// P1-7: Probe uses configured custom endpoints (not hardcoded) and marks HTTP 404/405 as unhealthy.
+$plugin->options->update( array(
+	'wordyeah_verify_endpoint'          => 'https://custom-primary.example.net/v1/siteverify',
+	'wordyeah_fallback_verify_endpoint' => 'https://custom-backup.example.org/v1/siteverify',
+) );
+$GLOBALS['wp_mock_http_log'] = array();
+$GLOBALS['wp_mock_http_fn']  = function () {
+	return array( 'response' => array( 'code' => 404 ), 'body' => 'Not Found' );
+};
+$probe_404 = $admin->handle_post_actions( array(
+	'wpcaptcha_action' => 'wpcaptcha_probe_nodes',
+	'_wpnonce'         => wp_create_nonce( 'wpcaptcha_probe_nodes' ),
+) );
+assert_true( 'https://custom-primary.example.net/healthz' === $GLOBALS['wp_mock_http_log'][0]['url'], 'A8.5 Probe targets configured primary node /healthz dynamically' );
+assert_true( 'https://custom-backup.example.org/healthz' === $GLOBALS['wp_mock_http_log'][1]['url'], 'A8.6 Probe targets configured backup node /healthz dynamically' );
+assert_true( false === $probe_404['probe']['all_ok'] && 'bad' === $probe_404['probe']['nodes'][0]['state'], 'A8.7 Probe marks HTTP 404 as unhealthy (not ok)' );
+$GLOBALS['wp_mock_http_fn'] = null;
 
 // 9. Circuit breaker reset handler.
 $reset_cb = $admin->handle_post_actions( array(

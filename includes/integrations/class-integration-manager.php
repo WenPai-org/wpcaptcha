@@ -58,11 +58,34 @@ class WPCaptcha_Integration_Manager {
 	);
 
 	/**
-	 * Plugin settings cache.
+	 * Explicit settings override injected for standalone testing.
+	 * When null, get_settings() reads fresh options on every call (Multisite safe).
 	 *
 	 * @var array|null
 	 */
-	private $settings = null;
+	private $settings_override = null;
+
+	/**
+	 * Per-request verified flow flags (e.g. 'login', 'lostpassword') set only after
+	 * a primary integration (such as WooCommerce) has actually verified the request.
+	 *
+	 * @var array
+	 */
+	private $verified_flows = array();
+
+	/**
+	 * Canonical form slug aliases mapping integration keys to admin form slugs.
+	 *
+	 * @var array
+	 */
+	const FORM_SLUG_ALIASES = array(
+		'wp_login'        => 'login',
+		'wp_register'     => 'register',
+		'wp_lostpassword' => 'lostpassword',
+		'wp_comments'     => 'comment',
+		'wp_comment'      => 'comment',
+		'comments'        => 'comment',
+	);
 
 	/**
 	 * Registered integration instances.
@@ -92,7 +115,7 @@ class WPCaptcha_Integration_Manager {
 	 */
 	public function __construct( $settings = null ) {
 		if ( is_array( $settings ) ) {
-			$this->settings = $settings;
+			$this->settings_override = $settings;
 		}
 	}
 
@@ -148,44 +171,123 @@ class WPCaptcha_Integration_Manager {
 	}
 
 	/**
-	 * Retrieve plugin settings.
+	 * Retrieve fresh plugin settings (Multisite safe across switch_to_blog()).
 	 *
 	 * @return array
 	 */
 	public function get_settings() {
-		if ( is_array( $this->settings ) ) {
-			return $this->settings;
+		if ( is_array( $this->settings_override ) ) {
+			return $this->settings_override;
 		}
+		$defaults = class_exists( 'WPCaptcha_Options' ) ? WPCaptcha_Options::get_defaults() : array();
 		if ( function_exists( 'get_option' ) ) {
 			$opt = get_option( 'wpcaptcha_settings', array() );
 			if ( is_array( $opt ) ) {
-				$this->settings = $opt;
-				return $this->settings;
+				return ! empty( $defaults ) ? array_merge( $defaults, $opt ) : $opt;
 			}
 		}
-		$this->settings = array();
-		return $this->settings;
+		return $defaults;
+	}
+
+	/**
+	 * Mark an internal flow as verified for the current PHP request.
+	 * Used to avoid double-verification (e.g. WooCommerce login -> wp_signon authenticate)
+	 * without ever trusting spoofable POST fields.
+	 *
+	 * @param string $flow Flow identifier (e.g. 'login', 'lostpassword').
+	 * @return void
+	 */
+	public function mark_flow_verified( $flow ) {
+		$flow = trim( (string) $flow );
+		if ( '' !== $flow ) {
+			$this->verified_flows[ $flow ] = true;
+		}
+	}
+
+	/**
+	 * Check whether an internal flow has already been verified in this PHP request.
+	 *
+	 * @param string $flow Flow identifier.
+	 * @return bool
+	 */
+	public function is_flow_verified( $flow ) {
+		$flow = trim( (string) $flow );
+		return '' !== $flow && ! empty( $this->verified_flows[ $flow ] );
+	}
+
+	/**
+	 * Clear per-request verified flow flags (useful for deterministic unit tests).
+	 *
+	 * @return void
+	 */
+	public function reset_verified_flows() {
+		$this->verified_flows = array();
+	}
+
+	/**
+	 * Normalize an integration or form key to its canonical slug.
+	 *
+	 * @param string $key Raw integration or form key.
+	 * @return string
+	 */
+	public static function normalize_form_key( $key ) {
+		$clean = strtolower( trim( (string) $key ) );
+		if ( '' === $clean ) {
+			return '';
+		}
+		return isset( self::FORM_SLUG_ALIASES[ $clean ] ) ? self::FORM_SLUG_ALIASES[ $clean ] : $clean;
 	}
 
 	/**
 	 * Check whether a specific integration key is enabled.
+	 * Unifies Admin UI `enabled_forms` with legacy `integrations` option schemas.
 	 *
-	 * @param string $key Integration key.
+	 * @param string $key Integration key (e.g. wp_login or login).
 	 * @return bool
 	 */
 	public function is_enabled( $key ) {
-		$settings = $this->get_settings();
-		if ( ! isset( $settings['integrations'] ) || ! is_array( $settings['integrations'] ) ) {
-			return in_array( $key, self::DEFAULT_INTEGRATIONS, true );
+		$settings  = $this->get_settings();
+		$canonical = self::normalize_form_key( $key );
+
+		if ( isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] ) ) {
+			foreach ( $settings['enabled_forms'] as $form_slug ) {
+				if ( self::normalize_form_key( (string) $form_slug ) === $canonical ) {
+					return true;
+				}
+			}
+			return false;
 		}
 
-		$list = $settings['integrations'];
-		if ( array_key_exists( $key, $list ) ) {
-			return (bool) $list[ $key ];
+		if ( isset( $settings['integrations'] ) && is_array( $settings['integrations'] ) ) {
+			$list = $settings['integrations'];
+			if ( array_values( $list ) === $list ) {
+				foreach ( $list as $item ) {
+					if ( self::normalize_form_key( (string) $item ) === $canonical ) {
+						return true;
+					}
+				}
+				return false;
+			}
+
+			if ( array_key_exists( $key, $list ) ) {
+				return (bool) $list[ $key ];
+			}
+			if ( array_key_exists( $canonical, $list ) ) {
+				return (bool) $list[ $canonical ];
+			}
+			foreach ( $list as $list_key => $val ) {
+				if ( self::normalize_form_key( (string) $list_key ) === $canonical ) {
+					return (bool) $val;
+				}
+			}
+
+			return false;
 		}
 
-		if ( array_values( $list ) === $list ) {
-			return in_array( $key, $list, true );
+		foreach ( self::DEFAULT_INTEGRATIONS as $default_key ) {
+			if ( self::normalize_form_key( $default_key ) === $canonical ) {
+				return true;
+			}
 		}
 
 		return false;
@@ -296,7 +398,12 @@ class WPCaptcha_Integration_Manager {
 			$bypass = true;
 		} elseif ( defined( 'WC_DOING_WEBHOOK' ) && WC_DOING_WEBHOOK ) {
 			$bypass = true;
-		} elseif ( isset( $_GET['wc-api'] ) && '' !== $_GET['wc-api'] ) {
+		} elseif (
+			class_exists( 'WooCommerce', false )
+			&& function_exists( 'doing_action' )
+			&& ( doing_action( 'woocommerce_api_request' ) || doing_action( 'woocommerce_api_loaded' ) )
+			&& ! in_array( $scene_key, array( 'wp_login', 'wp_register', 'wp_lostpassword', 'wp_comments', 'wp_comment', 'woocommerce_login', 'woocommerce_register', 'woocommerce_lostpassword', 'woocommerce_checkout', 'cf7', 'wpforms', 'elementor' ), true )
+		) {
 			$bypass = true;
 		} elseif ( defined( 'REST_REQUEST' ) && REST_REQUEST && ( 'wp_login' === $scene_key || 'wp_login' === $action_key ) ) {
 			$bypass = true;
@@ -329,9 +436,14 @@ class WPCaptcha_Integration_Manager {
 		$this->assets_enqueued = true;
 
 		$version  = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.0';
-		$base_url = defined( 'WPCAPTCHA_PLUGIN_URL' )
-			? rtrim( WPCAPTCHA_PLUGIN_URL, '/' ) . '/'
-			: ( function_exists( 'plugins_url' ) ? rtrim( plugins_url( '../../', __FILE__ ), '/' ) . '/' : '' );
+		$base_url = '';
+		if ( defined( 'WPCAPTCHA_URL' ) && '' !== (string) WPCAPTCHA_URL ) {
+			$base_url = rtrim( (string) WPCAPTCHA_URL, '/' ) . '/';
+		} elseif ( defined( 'WPCAPTCHA_PLUGIN_URL' ) && '' !== (string) WPCAPTCHA_PLUGIN_URL ) {
+			$base_url = rtrim( (string) WPCAPTCHA_PLUGIN_URL, '/' ) . '/';
+		} elseif ( function_exists( 'plugins_url' ) ) {
+			$base_url = rtrim( plugins_url( '../../', __FILE__ ), '/' ) . '/';
+		}
 
 		if ( function_exists( 'wp_enqueue_style' ) ) {
 			wp_enqueue_style(
@@ -461,20 +573,36 @@ class WPCaptcha_Integration_Manager {
 	}
 
 	/**
-	 * Extract captcha token from POST payload across supported engines.
+	 * Extract captcha token from POST payload respecting primary_engine and verified fallback policy.
 	 *
 	 * @return string
 	 */
 	private function extract_token_from_post() {
-		$fields = array(
-			'wordyeah_token',
-			'wordyeah-token',
-			'altcha',
-			'wpcaptcha_wordyeah_token',
-			'cf-turnstile-response',
-			'g-recaptcha-response',
-			'wpcaptcha_token',
-		);
+		$settings = $this->get_settings();
+		$primary  = isset( $settings['primary_engine'] ) ? strtolower( (string) $settings['primary_engine'] ) : 'wordyeah';
+		$fallback = isset( $settings['fallback_engine'] ) ? strtolower( (string) $settings['fallback_engine'] ) : 'wordyeah';
+
+		$fallback_used = ! empty( $_POST['wpcaptcha_fallback_used'] )
+			&& '0' !== (string) $_POST['wpcaptcha_fallback_used'];
+
+		$active_engine = $primary;
+		if ( $fallback_used && 'wordyeah' !== $primary && 'wordyeah' === $fallback ) {
+			$active_engine = 'wordyeah';
+		}
+
+		if ( 'turnstile' === $active_engine ) {
+			$fields = array( 'cf-turnstile-response' );
+		} elseif ( 'recaptcha' === $active_engine ) {
+			$fields = array( 'g-recaptcha-response' );
+		} else {
+			$fields = array(
+				'wordyeah_token',
+				'wordyeah-token',
+				'altcha',
+				'wpcaptcha_wordyeah_token',
+				'wpcaptcha_token',
+			);
+		}
 
 		foreach ( $fields as $field ) {
 			if ( isset( $_POST[ $field ] ) && is_string( $_POST[ $field ] ) && '' !== trim( $_POST[ $field ] ) ) {
@@ -499,25 +627,66 @@ class WPCaptcha_Integration_Manager {
 		$scene      = isset( $normalized['scene'] ) ? (string) $normalized['scene'] : '';
 		$action     = isset( $normalized['action'] ) ? self::sanitize_action_name( $normalized['action'] ) : '';
 
-		$primary = isset( $s['primary_engine'] ) ? (string) $s['primary_engine'] : 'wordyeah';
-		$timeout = isset( $s['client_timeout_ms'] ) ? (int) $s['client_timeout_ms'] : 3500;
+		$primary  = isset( $s['primary_engine'] ) ? (string) $s['primary_engine'] : 'wordyeah';
+		$fallback = isset( $s['fallback_engine'] ) ? (string) $s['fallback_engine'] : 'wordyeah';
+		$timeout  = isset( $s['client_timeout_ms'] ) ? (int) $s['client_timeout_ms'] : 3500;
 		if ( $timeout < 500 ) {
 			$timeout = 3500;
+		}
+
+		$wy_sitekey = isset( $s['wordyeah_site_key'] ) ? (string) $s['wordyeah_site_key'] : ( isset( $s['wordyeah_sitekey'] ) ? (string) $s['wordyeah_sitekey'] : '' );
+		$ts_sitekey = isset( $s['turnstile_site_key'] ) ? (string) $s['turnstile_site_key'] : ( isset( $s['turnstile_sitekey'] ) ? (string) $s['turnstile_sitekey'] : '' );
+		$rc_sitekey = isset( $s['recaptcha_site_key'] ) ? (string) $s['recaptcha_site_key'] : ( isset( $s['recaptcha_sitekey'] ) ? (string) $s['recaptcha_sitekey'] : '' );
+
+		$active_sitekey = $wy_sitekey;
+		if ( 'turnstile' === $primary ) {
+			$active_sitekey = $ts_sitekey;
+		} elseif ( 'recaptcha' === $primary ) {
+			$active_sitekey = $rc_sitekey;
+		}
+
+		$use_cn    = array_key_exists( 'recaptcha_use_cn_mirror', $s ) ? (bool) $s['recaptcha_use_cn_mirror'] : true;
+		$rc_script = $use_cn ? 'https://www.recaptcha.net/recaptcha/api.js' : 'https://www.google.com/recaptcha/api.js';
+		$rc_mode   = isset( $s['recaptcha_mode'] ) ? (string) $s['recaptcha_mode'] : 'v3';
+
+		$local_widget = '';
+		$plugin_dir   = defined( 'WPCAPTCHA_DIR' ) ? rtrim( WPCAPTCHA_DIR, '/\\' ) . '/' : dirname( dirname( __DIR__ ) ) . '/';
+		if ( file_exists( $plugin_dir . 'assets/js/wordyeah-challenge.min.js' ) ) {
+			$base_url = '';
+			if ( defined( 'WPCAPTCHA_URL' ) && '' !== (string) WPCAPTCHA_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_URL, '/' ) . '/';
+			} elseif ( defined( 'WPCAPTCHA_PLUGIN_URL' ) && '' !== (string) WPCAPTCHA_PLUGIN_URL ) {
+				$base_url = rtrim( (string) WPCAPTCHA_PLUGIN_URL, '/' ) . '/';
+			} elseif ( function_exists( 'plugins_url' ) ) {
+				$base_url = rtrim( plugins_url( '../../', __FILE__ ), '/' ) . '/';
+			}
+			if ( '' !== $base_url ) {
+				$local_widget = $base_url . 'assets/js/wordyeah-challenge.min.js';
+			}
 		}
 
 		$attrs = array(
 			'class'                           => 'wpcaptcha-box',
 			'data-context'                    => $scene,
+			'data-engine'                     => $primary,
 			'data-primary-engine'             => $primary,
-			'data-fallback-engine'            => 'wordyeah',
+			'data-fallback-engine'            => $fallback,
+			'data-fallback'                   => $fallback,
+			'data-sitekey'                    => $active_sitekey,
 			'data-timeout-ms'                 => (string) $timeout,
-			'data-wordyeah-widget'            => isset( $s['wordyeah_widget_url'] ) ? (string) $s['wordyeah_widget_url'] : 'https://captcha.wenpai.net/wordyeah-challenge.min.js',
-			'data-wordyeah-endpoint'          => isset( $s['wordyeah_endpoint'] ) ? (string) $s['wordyeah_endpoint'] : 'https://captcha.wenpai.net/v1/public/challenge/issue',
-			'data-wordyeah-fallback-endpoint' => isset( $s['wordyeah_fallback_endpoint'] ) ? (string) $s['wordyeah_fallback_endpoint'] : 'https://captcha.wuyan.org/v1/public/challenge/issue',
-			'data-wordyeah-sitekey'           => isset( $s['wordyeah_sitekey'] ) ? (string) $s['wordyeah_sitekey'] : '',
-			'data-turnstile-sitekey'          => isset( $s['turnstile_sitekey'] ) ? (string) $s['turnstile_sitekey'] : '',
-			'data-recaptcha-sitekey'          => isset( $s['recaptcha_sitekey'] ) ? (string) $s['recaptcha_sitekey'] : '',
+			'data-wordyeah-widget'            => isset( $s['wordyeah_widget_url'] ) && '' !== (string) $s['wordyeah_widget_url'] ? (string) $s['wordyeah_widget_url'] : 'https://captcha.wenpai.net/v1/public/widget.js',
+			'data-wordyeah-fallback-widget'   => isset( $s['wordyeah_fallback_widget_url'] ) && '' !== (string) $s['wordyeah_fallback_widget_url'] ? (string) $s['wordyeah_fallback_widget_url'] : 'https://captcha.wuyan.org/v1/public/widget.js',
+			'data-wordyeah-endpoint'          => isset( $s['wordyeah_endpoint'] ) && '' !== (string) $s['wordyeah_endpoint'] ? (string) $s['wordyeah_endpoint'] : 'https://captcha.wenpai.net/v1/public/challenge/issue',
+			'data-wordyeah-fallback-endpoint' => isset( $s['wordyeah_fallback_endpoint'] ) && '' !== (string) $s['wordyeah_fallback_endpoint'] ? (string) $s['wordyeah_fallback_endpoint'] : 'https://captcha.wuyan.org/v1/public/challenge/issue',
+			'data-wordyeah-sitekey'           => $wy_sitekey,
+			'data-turnstile-sitekey'          => $ts_sitekey,
+			'data-recaptcha-sitekey'          => $rc_sitekey,
+			'data-recaptcha-script-url'       => $rc_script,
+			'data-recaptcha-mode'             => $rc_mode,
 		);
+		if ( '' !== $local_widget ) {
+			$attrs['data-wordyeah-local-widget'] = $local_widget;
+		}
 		if ( '' !== $action ) {
 			$attrs['data-action'] = $action;
 		}

@@ -67,18 +67,21 @@ if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function render_widget( array $args = array() ) {
-			$site_key   = (string) $this->options->get( 'turnstile_site_key', '' );
-			$timeout_ms = (int) $this->options->get( 'client_timeout_ms', 3500 );
-			$fallback   = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
-			$action     = isset( $args['action'] ) ? (string) $args['action'] : 'default';
+			$site_key    = (string) $this->options->get( 'turnstile_site_key', '' );
+			$timeout_ms  = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$action      = class_exists( 'WPCaptcha_Engine_WordYeah' )
+				? WPCaptcha_Engine_WordYeah::extract_action( $args )
+				: ( isset( $args['action'] ) && is_scalar( $args['action'] ) ? trim( (string) $args['action'] ) : '' );
+			$action_attr = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
 
 			return sprintf(
-				'<div class="wpcaptcha-widget wpcaptcha-engine-turnstile cf-turnstile" data-engine="turnstile" data-sitekey="%s" data-script-url="%s" data-timeout-ms="%d" data-fallback-engine="%s" data-action="%s"></div>',
+				'<div class="wpcaptcha-widget wpcaptcha-engine-turnstile cf-turnstile" data-engine="turnstile" data-sitekey="%s" data-script-url="%s" data-timeout-ms="%d" data-fallback-engine="%s"%s></div>',
 				self::esc_attr_safe( $site_key ),
 				self::esc_attr_safe( self::WIDGET_SCRIPT_URL ),
 				$timeout_ms,
 				self::esc_attr_safe( $fallback ),
-				self::esc_attr_safe( $action )
+				$action_attr
 			);
 		}
 
@@ -181,6 +184,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
 					'error_code'      => '',
 					'error_message'   => '',
 					'transport_error' => false,
+					'upstream_ok'     => true,
 					'http_status'     => $status,
 					'endpoint'        => self::VERIFY_URL,
 				);
@@ -192,6 +196,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
 				'error_code'      => 'verification_failed',
 				'error_message'   => 'Turnstile verification failed.',
 				'transport_error' => false,
+				'upstream_ok'     => true,
 				'http_status'     => $status,
 				'endpoint'        => self::VERIFY_URL,
 			);

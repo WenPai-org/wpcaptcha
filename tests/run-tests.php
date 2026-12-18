@@ -152,13 +152,14 @@ assert_same( true, $res_failover, 'T1.6 WordYeah fails over to captcha.wuyan.org
 assert_same( 2, count( $GLOBALS['wp_mock_http_log'] ), 'T1.7 WordYeah attempted primary then fallback endpoint' );
 assert_same( 'https://captcha.wuyan.org/v1/siteverify', $GLOBALS['wp_mock_http_log'][1]['url'], 'T1.8 Second attempt hit captcha.wuyan.org' );
 
-// Test 2: Turnstile primary -> client fallback flag -> WordYeah verify pass.
+// Test 2: Turnstile primary -> client fallback flag -> WordYeah verify pass + server-side enforcement.
 reset_mocks();
 $plugin->options->update( array(
 	'primary_engine'       => 'turnstile',
 	'fallback_engine'      => 'wordyeah',
 	'turnstile_site_key'   => 'ts_site_001',
 	'turnstile_secret_key' => 'ts_secret_top_001',
+	'wordyeah_site_key'    => 'wy_site_fallback_002',
 	'wordyeah_secret_key'  => 'wy_secret_fallback_002',
 ) );
 
@@ -176,6 +177,33 @@ assert_same( true, $fallback_res, 'T2.1 Turnstile primary routes fallback_used=1
 assert_same( 'https://captcha.wenpai.net/v1/siteverify', $GLOBALS['wp_mock_http_log'][0]['url'], 'T2.2 Fallback verification called WordYeah instead of Turnstile' );
 $stats = $plugin->engine_manager->get_daily_stats();
 assert_same( 1, $stats['fallback_triggered'], 'T2.3 Daily fallback_triggered counter incremented' );
+
+// P1-7: Refuse client-claimed fallback when fallback_engine === 'none'.
+$plugin->options->update( array( 'fallback_engine' => 'none' ) );
+$GLOBALS['wp_mock_http_log'] = array();
+$fb_disabled_res = wpcaptcha_verify_token( '', array(
+	'payload' => array(
+		'wpcaptcha_fallback_used' => '1',
+		'wordyeah_token'          => 'wy_forged_fallback_token',
+	),
+) );
+assert_true( is_wp_error( $fb_disabled_res ) && 'wpcaptcha_fallback_disabled' === $fb_disabled_res->get_error_code(), 'T2.4 Refuses fallback_used=1 when fallback_engine=none' );
+assert_same( 0, count( $GLOBALS['wp_mock_http_log'] ), 'T2.5 Zero upstream calls when fallback_engine=none' );
+
+// P1-7: Refuse client-claimed fallback when WordYeah fallback is unconfigured.
+$plugin->options->update( array(
+	'fallback_engine'     => 'wordyeah',
+	'wordyeah_site_key'   => '',
+	'wordyeah_secret_key' => '',
+) );
+$GLOBALS['wp_mock_http_log'] = array();
+$fb_unconf_res = wpcaptcha_verify_token( '', array(
+	'payload' => array(
+		'wpcaptcha_fallback_used' => '1',
+		'wordyeah_token'          => 'wy_unconfigured_fallback',
+	),
+) );
+assert_true( is_wp_error( $fb_unconf_res ) && 'wpcaptcha_fallback_disabled' === $fb_unconf_res->get_error_code(), 'T2.6 Refuses fallback_used=1 when WordYeah fallback is not configured' );
 
 // Test 3: reCAPTCHA.net URL assertion (NEVER google.com when CN mirror enabled).
 reset_mocks();
@@ -251,6 +279,38 @@ $plugin->options->update( array( 'fail_open_l1' => false ) );
 $r_closed = wpcaptcha_verify_token( 'ts_tok_closed', array( 'payload' => $human_post, 'now' => $t0 + 6.0 ) );
 assert_true( is_wp_error( $r_closed ) && 'wpcaptcha_upstream_unavailable' === $r_closed->get_error_code(), 'T4.12 Fail-Closed mode returns WP_Error on open circuit' );
 
+// P0-5: Fail-Open L1 MUST reject omitted or empty wpcaptcha_ts / wpcaptcha_l1_nonce.
+$plugin->options->update( array( 'fail_open_l1' => true ) );
+$r_empty_l1 = $plugin->failopen_l1->verify( array(), $t0 + 5.0 );
+assert_true( is_wp_error( $r_empty_l1 ) && 'wpcaptcha_l1_missing_timestamp' === $r_empty_l1->get_error_code(), 'T4.13 L1 rejects completely empty payload (omitted wpcaptcha_ts)' );
+
+$r_blank_ts = $plugin->failopen_l1->verify( array(
+	WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
+	WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => '',
+	WPCaptcha_FailOpen_L1::NONCE_FIELD     => $valid_nonce,
+), $t0 + 5.0 );
+assert_true( is_wp_error( $r_blank_ts ) && 'wpcaptcha_l1_missing_timestamp' === $r_blank_ts->get_error_code(), 'T4.14 L1 rejects empty string wpcaptcha_ts' );
+
+$r_no_nonce = $plugin->failopen_l1->verify( array(
+	WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
+	WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $valid_ts,
+), $t0 + 5.0 );
+assert_true( is_wp_error( $r_no_nonce ) && 'wpcaptcha_l1_missing_nonce' === $r_no_nonce->get_error_code(), 'T4.15 L1 rejects omitted wpcaptcha_l1_nonce' );
+
+$r_blank_nonce = $plugin->failopen_l1->verify( array(
+	WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
+	WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $valid_ts,
+	WPCaptcha_FailOpen_L1::NONCE_FIELD     => '   ',
+), $t0 + 5.0 );
+assert_true( is_wp_error( $r_blank_nonce ) && 'wpcaptcha_l1_missing_nonce' === $r_blank_nonce->get_error_code(), 'T4.16 L1 rejects empty string wpcaptcha_l1_nonce' );
+
+$r_bad_nonce = $plugin->failopen_l1->verify( array(
+	WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
+	WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $valid_ts,
+	WPCaptcha_FailOpen_L1::NONCE_FIELD     => 'forged_nonce_value',
+), $t0 + 5.0 );
+assert_true( is_wp_error( $r_bad_nonce ) && 'wpcaptcha_l1_invalid_nonce' === $r_bad_nonce->get_error_code(), 'T4.17 L1 rejects invalid wpcaptcha_l1_nonce' );
+
 // Test 5: Interop API contract & WP 7.0 Abilities.
 assert_same( true, wpcaptcha_is_available(), 'T5.1 wpcaptcha_is_available returns true' );
 assert_same( true, wpcaptcha_supports( 'wordyeah' ), 'T5.2 wpcaptcha_supports wordyeah' );
@@ -298,6 +358,92 @@ assert_same( true, $eco['sibling_plugin']['active'], 'T6.6 Ecosystem detects sib
 
 WPCaptcha_CLI::reset_circuit_breakers( 'turnstile' );
 assert_same( false, $plugin->engine_manager->is_circuit_open( 'turnstile' ), 'T6.7 CLI reset-circuit closes open circuit breaker' );
+
+// Test 7: P0-2 Unified widget markup, P1-7 circuit recovery, WordYeah::is_configured, Options preservation, CLI doctor.
+reset_mocks();
+$plugin->options->update( array(
+	'primary_engine'          => 'wordyeah',
+	'fallback_engine'         => 'wordyeah',
+	'wordyeah_site_key'       => 'wy_pk_unified_01',
+	'wordyeah_secret_key'     => 'wy_sk_unified_01',
+	'wordyeah_provider'       => 'cap-sha256-v1',
+	'wordyeah_node'           => 'global',
+	'keep_data_on_uninstall'  => true,
+	'cf7_auto_inject'         => false,
+	'recaptcha_mode'          => 'v2',
+	'recaptcha_use_cn_mirror' => false,
+) );
+$unified_html = wpcaptcha_render_widget( array( 'scene' => 'wp_login', 'action' => 'wp_login' ) );
+assert_true( false !== strpos( $unified_html, 'wpcaptcha-box' ), 'T7.1 Unified widget includes .wpcaptcha-box class for wpcaptcha-guard.js' );
+assert_true( false !== strpos( $unified_html, 'data-engine="wordyeah"' ), 'T7.2 Unified widget includes data-engine attribute' );
+assert_true( false !== strpos( $unified_html, 'data-sitekey="wy_pk_unified_01"' ), 'T7.3 Unified widget includes data-sitekey attribute' );
+assert_true( false !== strpos( $unified_html, 'data-wordyeah-widget="https://captcha.wenpai.net/v1/public/widget.js"' ), 'T7.4 Unified widget references /v1/public/widget.js' );
+assert_true( false !== strpos( $unified_html, 'data-recaptcha-mode="v2"' ), 'T7.5 Unified widget exposes recaptcha_mode=v2' );
+assert_true( false !== strpos( $unified_html, 'data-recaptcha-script-url="https://www.google.com/recaptcha/api.js"' ), 'T7.6 Unified widget honors recaptcha_use_cn_mirror=false' );
+
+// Options::sanitize preserves CLI/uninstall/CF7/reCAPTCHA keys on unrelated save.
+$plugin->options->update( array( 'primary_engine' => 'wordyeah' ) );
+assert_same( 'cap-sha256-v1', $plugin->options->get( 'wordyeah_provider' ), 'T7.7 Options::sanitize preserves wordyeah_provider' );
+assert_same( 'global', $plugin->options->get( 'wordyeah_node' ), 'T7.8 Options::sanitize preserves wordyeah_node' );
+assert_same( true, $plugin->options->get( 'keep_data_on_uninstall' ), 'T7.9 Options::sanitize preserves keep_data_on_uninstall' );
+assert_same( false, $plugin->options->get( 'cf7_auto_inject' ), 'T7.10 Options::sanitize preserves cf7_auto_inject' );
+assert_same( 'v2', $plugin->options->get( 'recaptcha_mode' ), 'T7.11 Options::sanitize preserves recaptcha_mode' );
+
+// WordYeah::is_configured requires both sitekey and secret.
+$wy_engine = $plugin->engine_manager->get_engine( 'wordyeah' );
+assert_same( true, $wy_engine->is_configured(), 'T7.12 WordYeah::is_configured returns true when sitekey and secret are set' );
+$plugin->options->update( array( 'wordyeah_site_key' => '' ) );
+assert_same( false, $wy_engine->is_configured(), 'T7.13 WordYeah::is_configured returns false when sitekey is empty' );
+$plugin->options->update( array( 'wordyeah_site_key' => 'wy_pk_ok', 'wordyeah_secret_key' => '' ) );
+assert_same( false, $wy_engine->is_configured(), 'T7.14 WordYeah::is_configured returns false when secret is empty' );
+
+// Circuit breaker recovery: all 3 engines return upstream_ok=true on valid HTTP rejection and reset failure counter.
+foreach ( array( 'wordyeah', 'turnstile', 'recaptcha' ) as $eng_id ) {
+	reset_mocks();
+	$plugin->options->update( array(
+		'primary_engine'       => $eng_id,
+		'wordyeah_site_key'    => 'wy_pk_cb',
+		'wordyeah_secret_key'  => 'wy_sk_cb_123456',
+		'turnstile_site_key'   => 'ts_pk_cb',
+		'turnstile_secret_key' => 'ts_sk_cb_123456',
+		'recaptcha_site_key'   => 'rc_pk_cb',
+		'recaptcha_secret_key' => 'rc_sk_cb_123456',
+		'fail_open_l1'         => false,
+	) );
+	$plugin->engine_manager->record_engine_failure( $eng_id, 'upstream_timeout' );
+	$plugin->engine_manager->record_engine_failure( $eng_id, 'upstream_timeout' );
+	$cb_before = $plugin->engine_manager->get_circuit_status();
+	assert_same( 2, $cb_before[ $eng_id ]['consecutive_failures'], "T7.15.{$eng_id}a Circuit has 2 failures before recovery" );
+
+	$GLOBALS['wp_mock_http_fn'] = function () {
+		return array( 'response' => array( 'code' => 200 ), 'body' => json_encode( array( 'success' => false, 'error' => 'invalid_token' ) ) );
+	};
+	$rej = wpcaptcha_verify_token( 'bad_token_for_recovery', array( 'engine' => $eng_id ) );
+	assert_true( is_wp_error( $rej ), "T7.15.{$eng_id}b Healthy upstream rejection returns WP_Error" );
+	$cb_after = $plugin->engine_manager->get_circuit_status();
+	assert_same( 0, $cb_after[ $eng_id ]['consecutive_failures'], "T7.15.{$eng_id}c Healthy upstream HTTP response resets circuit failure count to 0" );
+}
+
+// CLI doctor uses POST for /v1/public/challenge/issue and treats 404/405 as warn (not ok).
+reset_mocks();
+$plugin->options->update( array(
+	'primary_engine'      => 'wordyeah',
+	'wordyeah_site_key'   => 'wy_pk_doc',
+	'wordyeah_secret_key' => 'wy_sk_doc_123456',
+) );
+$GLOBALS['wp_mock_http_fn'] = function () {
+	return array( 'response' => array( 'code' => 405 ), 'body' => 'Method Not Allowed' );
+};
+$doc_405 = WPCaptcha_CLI::run_doctor( true );
+assert_same( 'POST', $GLOBALS['wp_mock_http_log'][0]['method'], 'T7.16 CLI doctor uses POST for /v1/public/challenge/issue' );
+assert_same( 'warn', $doc_405['overall'], 'T7.17 CLI doctor marks HTTP 405 as warn (not ok)' );
+
+$GLOBALS['wp_mock_http_log'] = array();
+$GLOBALS['wp_mock_http_fn']  = function () {
+	return array( 'response' => array( 'code' => 200 ), 'body' => json_encode( array( 'challenge' => 'ok' ) ) );
+};
+$doc_200 = WPCaptcha_CLI::run_doctor( true );
+assert_same( 'ok', $doc_200['overall'], 'T7.18 CLI doctor marks HTTP 200 as ok' );
 
 // Execute all companion standalone suites so `php tests/run-tests.php` verifies the entire repository.
 $companion_suites = array(

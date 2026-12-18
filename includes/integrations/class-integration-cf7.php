@@ -120,7 +120,7 @@ class WPCaptcha_Integration_CF7 {
 	 * @return string
 	 */
 	public function maybe_auto_inject( $html ) {
-		if ( ! $this->is_auto_inject_enabled() ) {
+		if ( ! $this->manager->is_enabled( 'cf7' ) || ! $this->is_auto_inject_enabled() ) {
 			return $html;
 		}
 
@@ -145,9 +145,11 @@ class WPCaptcha_Integration_CF7 {
 
 		$wrap = '<div class="wpcaptcha-cf7-auto">' . $widget . '</div>';
 
-		$replaced = preg_replace(
+		$replaced = preg_replace_callback(
 			'/(<(?:input|button)\b[^>]*\btype=["\']submit["\'][^>]*>)/i',
-			$wrap . '$1',
+			function ( $m ) use ( $wrap ) {
+				return $wrap . $m[1];
+			},
 			$html,
 			1
 		);
@@ -167,6 +169,9 @@ class WPCaptcha_Integration_CF7 {
 	 * @return object
 	 */
 	public function verify_submission( $result, $tags = array() ) {
+		if ( ! $this->manager->is_enabled( 'cf7' ) ) {
+			return $result;
+		}
 		$target_tag = $this->find_captcha_tag( $tags );
 
 		if ( null === $target_tag && ! $this->is_auto_inject_enabled() ) {

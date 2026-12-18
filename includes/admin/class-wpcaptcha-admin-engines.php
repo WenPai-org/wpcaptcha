@@ -59,6 +59,9 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 
 			echo self::build_input_row( 'url', 'wordyeah_verify_endpoint', '无言主节点核验地址', '默认使用国内边缘加速节点 captcha.wenpai.net。', (string) $settings['wordyeah_verify_endpoint'], 'https://captcha.wenpai.net/v1/siteverify' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_input_row( 'url', 'wordyeah_fallback_verify_endpoint', '无言备用节点核验地址', '主节点异常或超时时自动接管核验流量。', (string) $settings['wordyeah_fallback_verify_endpoint'], 'https://captcha.wuyan.org/v1/siteverify' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo self::build_input_row( 'url', 'wordyeah_endpoint', '无言主节点挑战签发地址', '前台获取 PoW 挑战参数的接口地址（POST）。', (string) $settings['wordyeah_endpoint'], 'https://captcha.wenpai.net/v1/public/challenge/issue' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo self::build_input_row( 'url', 'wordyeah_fallback_endpoint', '无言备用节点挑战签发地址', '主节点签发超时时自动切换的备用签发接口。', (string) $settings['wordyeah_fallback_endpoint'], 'https://captcha.wuyan.org/v1/public/challenge/issue' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo self::build_input_row( 'url', 'wordyeah_widget_url', '无言前端组件脚本地址', '默认使用 /v1/public/widget.js，加载失败时自动回退至备用节点与本地内置脚本。', (string) $settings['wordyeah_widget_url'], 'https://captcha.wenpai.net/v1/public/widget.js' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_input_row( 'text', 'wordyeah_site_key', '无言 Sitekey', '填写无言验证站点公钥，用于前台无感挑战签发。', (string) $settings['wordyeah_site_key'], 'wpcap_site_...' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_secret_row( 'wordyeah_secret_key', '无言 Secret', '仅用于服务端 HMAC 票据核验。留空保存可保持当前已存储的密钥不变。', (string) $public['wordyeah_secret_key'], ! empty( $public['wordyeah_secret_key_is_set'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 
@@ -84,8 +87,21 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 
 			$third_party  = self::build_input_row( 'text', 'turnstile_site_key', 'Turnstile Sitekey', 'Cloudflare Turnstile 站点公钥。', (string) $settings['turnstile_site_key'], '0x4AAAAAA...' );
 			$third_party .= self::build_secret_row( 'turnstile_secret_key', 'Turnstile Secret', '留空则保留已保存的 Turnstile 密钥。', (string) $public['turnstile_secret_key'], ! empty( $public['turnstile_secret_key_is_set'] ) );
-			$third_party .= self::build_input_row( 'text', 'recaptcha_site_key', 'reCAPTCHA.net Sitekey', 'Google reCAPTCHA v3 站点公钥（默认走国内可达的 recaptcha.net）。', (string) $settings['recaptcha_site_key'], '6Lc...' );
+			$third_party .= self::build_input_row( 'text', 'recaptcha_site_key', 'reCAPTCHA.net Sitekey', 'Google reCAPTCHA 站点公钥（默认走国内可达的 recaptcha.net）。', (string) $settings['recaptcha_site_key'], '6Lc...' );
 			$third_party .= self::build_secret_row( 'recaptcha_secret_key', 'reCAPTCHA.net Secret', '留空则保留已保存的 reCAPTCHA 密钥。', (string) $public['recaptcha_secret_key'], ! empty( $public['recaptcha_secret_key_is_set'] ) );
+			$third_party .= Wenpai_Admin_UI::row_html( array(
+				'title'        => 'reCAPTCHA 验证模式',
+				'desc'         => '请选择与您的站点密钥类型一致的模式：v3 无感评分或 v2 勾选框。',
+				'control_html' => Wenpai_Admin_UI::seg_radio_html( array(
+					'name'  => 'recaptcha_mode',
+					'value' => isset( $settings['recaptcha_mode'] ) ? (string) $settings['recaptcha_mode'] : 'v3',
+					'label' => 'reCAPTCHA 验证模式',
+					'items' => array(
+						'v3' => 'v3 无感评分',
+						'v2' => 'v2 勾选框',
+					),
+				) ),
+			) );
 			$third_party .= self::build_switch_row( 'recaptcha_use_cn_mirror', '使用 recaptcha.net 国内镜像', '强制使用 www.recaptcha.net 域名替代 google.com，提升国内可达性。', $cn_mirror_on );
 
 			Wenpai_Admin_UI::fold_list( array(

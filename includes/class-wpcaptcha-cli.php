@@ -319,26 +319,22 @@ if ( ! class_exists( 'WPCaptcha_CLI' ) ) {
 				'fallback_engine'                   => 'wordyeah',
 				'wordyeah_site_key'                 => $sitekey,
 				'wordyeah_secret_key'               => $secret,
+				'wordyeah_provider'                 => $provider,
+				'wordyeah_node'                     => $node,
 				'wordyeah_endpoint'                 => $issue_url,
+				'wordyeah_issue_endpoint'           => $issue_url,
 				'wordyeah_fallback_endpoint'        => $fallback_issue_url,
+				'wordyeah_fallback_issue_endpoint'  => $fallback_issue_url,
 				'wordyeah_verify_endpoint'          => $verify_url,
 				'wordyeah_fallback_verify_endpoint' => $fallback_verify_url,
 				'wordyeah_widget_url'               => $widget_url,
+				'wordyeah_fallback_widget_url'      => $fallback_widget_url,
 			);
 			if ( null !== $parsed_forms ) {
 				$update_payload['enabled_forms'] = $parsed_forms;
 			}
 
-			$sanitized                                     = $options->update( $update_payload );
-			$sanitized['wordyeah_issue_endpoint']          = $issue_url;
-			$sanitized['wordyeah_fallback_issue_endpoint'] = $fallback_issue_url;
-			$sanitized['wordyeah_fallback_widget_url']     = $fallback_widget_url;
-			$sanitized['wordyeah_provider']                = $provider;
-			$sanitized['wordyeah_node']                    = $node;
-
-			if ( function_exists( 'update_option' ) ) {
-				update_option( WPCaptcha_Options::OPTION_NAME, $sanitized );
-			}
+			$sanitized = $options->update( $update_payload );
 
 			self::reset_circuit_breakers( 'wordyeah' );
 
@@ -458,10 +454,29 @@ if ( ! class_exists( 'WPCaptcha_CLI' ) ) {
 				}
 			}
 
-			if ( $check_network && null !== $primary && function_exists( 'wp_remote_get' ) ) {
-				$timeout = (int) $options->get( 'server_timeout_sec', 3 );
+			if ( $check_network && null !== $primary && ( function_exists( 'wp_remote_get' ) || function_exists( 'wp_remote_post' ) ) ) {
+				$timeout  = (int) $options->get( 'server_timeout_sec', 3 );
+				$site_key = (string) $options->get( 'wordyeah_site_key', '' );
 				foreach ( $primary->get_health_endpoints() as $url ) {
-					$resp = wp_remote_get( $url, array( 'timeout' => max( 1, $timeout ) ) );
+					$is_issue_ep = false !== strpos( $url, '/challenge/issue' );
+					if ( $is_issue_ep && function_exists( 'wp_remote_post' ) ) {
+						$resp = wp_remote_post(
+							$url,
+							array(
+								'timeout' => max( 1, $timeout ),
+								'headers' => array(
+									'Content-Type' => 'application/json',
+									'Accept'       => 'application/json',
+								),
+								'body'    => json_encode( array( 'sitekey' => $site_key ) ),
+							)
+						);
+					} elseif ( function_exists( 'wp_remote_get' ) ) {
+						$resp = wp_remote_get( $url, array( 'timeout' => max( 1, $timeout ) ) );
+					} else {
+						continue;
+					}
+
 					if ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) {
 						$checks[] = array(
 							'name'   => 'endpoint_probe',
@@ -470,8 +485,8 @@ if ( ! class_exists( 'WPCaptcha_CLI' ) ) {
 						);
 						$overall  = 'warn';
 					} else {
-						$code     = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 200;
-						$ok       = $code > 0 && $code < 500;
+						$code     = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 0;
+						$ok       = $code >= 200 && $code < 300;
 						$checks[] = array(
 							'name'   => 'endpoint_probe',
 							'status' => $ok ? 'ok' : 'warn',

@@ -89,18 +89,23 @@ if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function render_widget( array $args = array() ) {
-			$site_key   = (string) $this->options->get( 'recaptcha_site_key', '' );
-			$timeout_ms = (int) $this->options->get( 'client_timeout_ms', 3500 );
-			$fallback   = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
-			$action     = isset( $args['action'] ) ? (string) $args['action'] : 'default';
+			$site_key    = (string) $this->options->get( 'recaptcha_site_key', '' );
+			$timeout_ms  = (int) $this->options->get( 'client_timeout_ms', 3500 );
+			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$mode        = (string) $this->options->get( 'recaptcha_mode', 'v3' );
+			$action      = class_exists( 'WPCaptcha_Engine_WordYeah' )
+				? WPCaptcha_Engine_WordYeah::extract_action( $args )
+				: ( isset( $args['action'] ) && is_scalar( $args['action'] ) ? trim( (string) $args['action'] ) : '' );
+			$action_attr = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
 
 			return sprintf(
-				'<div class="wpcaptcha-widget wpcaptcha-engine-recaptcha g-recaptcha" data-engine="recaptcha" data-sitekey="%s" data-script-url="%s" data-timeout-ms="%d" data-fallback-engine="%s" data-action="%s"></div>',
+				'<div class="wpcaptcha-widget wpcaptcha-engine-recaptcha g-recaptcha" data-engine="recaptcha" data-sitekey="%s" data-script-url="%s" data-recaptcha-mode="%s" data-timeout-ms="%d" data-fallback-engine="%s"%s></div>',
 				self::esc_attr_safe( $site_key ),
 				self::esc_attr_safe( $this->get_script_url() ),
+				self::esc_attr_safe( $mode ),
 				$timeout_ms,
 				self::esc_attr_safe( $fallback ),
-				self::esc_attr_safe( $action )
+				$action_attr
 			);
 		}
 
@@ -207,6 +212,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
 						'error_code'      => 'low_score',
 						'error_message'   => 'reCAPTCHA score below threshold.',
 						'transport_error' => false,
+						'upstream_ok'     => true,
 						'http_status'     => $status,
 						'endpoint'        => $verify_url,
 					);
@@ -218,6 +224,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
 					'error_code'      => '',
 					'error_message'   => '',
 					'transport_error' => false,
+					'upstream_ok'     => true,
 					'http_status'     => $status,
 					'endpoint'        => $verify_url,
 				);
@@ -229,6 +236,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
 				'error_code'      => 'verification_failed',
 				'error_message'   => 'reCAPTCHA verification failed.',
 				'transport_error' => false,
+				'upstream_ok'     => true,
 				'http_status'     => $status,
 				'endpoint'        => $verify_url,
 			);

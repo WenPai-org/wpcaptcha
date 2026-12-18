@@ -3,13 +3,15 @@
  * Plugin Name: 文派验证码 (WPCaptcha)
  * Plugin URI: https://wpcy.com/captcha
  * Description: 文派生态多重验证码聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及 3 秒熔断 Fail-Open L1 防锁死保护。
- * Version: 1.0.0
+ * Version: 1.0.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: WenPai
  * Author URI: https://wenpai.org
- * License: GPLv3 or later
+ * License: GPLv2 or later
+ * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: wpcaptcha
+ * Domain Path: /languages
  * Update URI: https://updates.wenpai.net
  *
  * @package WPCaptcha
@@ -20,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
 }
 
 if ( ! defined( 'WPCAPTCHA_VERSION' ) ) {
-	define( 'WPCAPTCHA_VERSION', '1.0.0' );
+	define( 'WPCAPTCHA_VERSION', '1.0.1' );
 }
 if ( ! defined( 'WPCAPTCHA_FILE' ) ) {
 	define( 'WPCAPTCHA_FILE', __FILE__ );
@@ -138,8 +140,12 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 
 			$this->load_optional_modules();
 
+			if ( function_exists( 'load_plugin_textdomain' ) && function_exists( 'plugin_basename' ) ) {
+				load_plugin_textdomain( 'wpcaptcha', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+			}
+
 			if ( class_exists( 'WPCaptcha_Integration_Manager' ) ) {
-				$this->integration_manager = new WPCaptcha_Integration_Manager( $this->options->get_all() );
+				$this->integration_manager = new WPCaptcha_Integration_Manager();
 				if ( function_exists( 'add_action' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
 					$this->integration_manager->init();
 				}
@@ -163,10 +169,14 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 		 * @return void
 		 */
 		private function load_optional_modules() {
+			$load_admin = ( function_exists( 'is_admin' ) && is_admin() ) || defined( 'WPCAPTCHA_TESTING' );
+
 			$optional_files = array(
 				WPCAPTCHA_DIR . 'includes/integrations/class-wpcaptcha-integrations.php',
-				WPCAPTCHA_DIR . 'includes/admin/class-wpcaptcha-admin.php',
 			);
+			if ( $load_admin ) {
+				$optional_files[] = WPCAPTCHA_DIR . 'includes/admin/class-wpcaptcha-admin.php';
+			}
 
 			foreach ( $optional_files as $file ) {
 				if ( file_exists( $file ) ) {
@@ -176,8 +186,10 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 
 			$optional_dirs = array(
 				WPCAPTCHA_DIR . 'includes/integrations',
-				WPCAPTCHA_DIR . 'includes/admin',
 			);
+			if ( $load_admin ) {
+				$optional_dirs[] = WPCAPTCHA_DIR . 'includes/admin';
+			}
 
 			foreach ( $optional_dirs as $dir ) {
 				if ( ! is_dir( $dir ) ) {

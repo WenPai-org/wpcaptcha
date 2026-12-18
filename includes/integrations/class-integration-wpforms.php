@@ -21,6 +21,13 @@ class WPCaptcha_Integration_WPForms {
 	private $manager;
 
 	/**
+	 * Whether WPForms hooks have already been attached.
+	 *
+	 * @var bool
+	 */
+	private $hooks_attached = false;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param WPCaptcha_Integration_Manager $manager Manager instance.
@@ -35,18 +42,54 @@ class WPCaptcha_Integration_WPForms {
 	 * @return bool
 	 */
 	public function is_active() {
-		return function_exists( 'wpforms' ) && $this->manager->is_enabled( 'wpforms' );
+		$wpforms_ready = function_exists( 'wpforms' )
+			|| class_exists( 'WPForms', false )
+			|| defined( 'WPFORMS_VERSION' )
+			|| ( function_exists( 'did_action' ) && did_action( 'wpforms_loaded' ) > 0 );
+
+		return $wpforms_ready && $this->manager->is_enabled( 'wpforms' );
 	}
 
 	/**
-	 * Register WPForms hooks.
+	 * Register WPForms hooks (or defer cleanly to wpforms_loaded / late plugins_loaded).
 	 *
 	 * @return void
 	 */
 	public function register() {
-		if ( ! $this->is_active() || ! function_exists( 'add_action' ) ) {
+		if ( ! $this->manager->is_enabled( 'wpforms' ) || ! function_exists( 'add_action' ) ) {
 			return;
 		}
+
+		if ( $this->is_active() ) {
+			$this->attach_hooks();
+			return;
+		}
+
+		add_action( 'wpforms_loaded', array( $this, 'attach_hooks' ) );
+		add_action( 'plugins_loaded', array( $this, 'maybe_attach_hooks' ), 99 );
+	}
+
+	/**
+	 * Attach hooks lazily on late plugins_loaded if WPForms loaded after wpcaptcha.
+	 *
+	 * @return void
+	 */
+	public function maybe_attach_hooks() {
+		if ( $this->is_active() ) {
+			$this->attach_hooks();
+		}
+	}
+
+	/**
+	 * Attach render and validation hooks once WPForms is loaded.
+	 *
+	 * @return void
+	 */
+	public function attach_hooks() {
+		if ( $this->hooks_attached ) {
+			return;
+		}
+		$this->hooks_attached = true;
 
 		add_action( 'wpforms_display_submit_before', array( $this, 'render_widget' ), 10, 1 );
 		add_action( 'wpforms_process_validate', array( $this, 'verify_submission' ), 10, 3 );
@@ -59,7 +102,7 @@ class WPCaptcha_Integration_WPForms {
 	 * @return void
 	 */
 	public function render_widget( $form_data = array() ) {
-		if ( $this->is_form_excluded( $form_data ) ) {
+		if ( ! $this->manager->is_enabled( 'wpforms' ) || $this->is_form_excluded( $form_data ) ) {
 			return;
 		}
 
@@ -86,7 +129,7 @@ class WPCaptcha_Integration_WPForms {
 	 * @return void
 	 */
 	public function verify_submission( $fields, $entry, $form_data ) {
-		if ( $this->is_form_excluded( $form_data ) ) {
+		if ( ! $this->manager->is_enabled( 'wpforms' ) || $this->is_form_excluded( $form_data ) ) {
 			return;
 		}
 

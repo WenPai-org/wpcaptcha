@@ -258,9 +258,75 @@ add_filter( 'wpcaptcha_bypass_request', function ( $bypass, $context ) {
 }, 10, 2 );
 assert_true( $mgr->should_bypass( 'custom_ctx' ), 'wpcaptcha_bypass_request filter overrides bypass' );
 
-// WooCommerce webhook bypass
-$_GET['wc-api'] = 'WC_Gateway_Test';
-assert_true( $mgr->should_bypass( 'woocommerce_checkout' ), 'WooCommerce webhook callback bypasses captcha' );
+// P0-3: Raw ?wc-api=1 query param MUST NOT bypass any form integration (as anonymous visitor)!
+$GLOBALS['wp_logged_in'] = false;
+$GLOBALS['wp_caps']      = array();
+$_GET['wc-api']          = '1';
+assert_true( ! $mgr->should_bypass( 'wp_login' ), 'P0-3: ?wc-api=1 does NOT bypass wp_login' );
+assert_true( ! $mgr->should_bypass( 'wp_comments' ), 'P0-3: ?wc-api=1 does NOT bypass wp_comments' );
+assert_true( ! $mgr->should_bypass( 'woocommerce_checkout' ), 'P0-3: ?wc-api=1 does NOT bypass woocommerce_checkout' );
+assert_true( ! $mgr->should_bypass( 'cf7' ), 'P0-3: ?wc-api=1 does NOT bypass cf7' );
+unset( $_GET['wc-api'] );
+
+// P0-2: render_default_box() uses /v1/public/widget.js and reads *_site_key option names cleanly.
+$mgr_keys = new WPCaptcha_Integration_Manager( array(
+	'primary_engine'     => 'turnstile',
+	'fallback_engine'    => 'wordyeah',
+	'wordyeah_site_key'  => 'wy_pk_box_01',
+	'turnstile_site_key' => 'ts_pk_box_02',
+	'recaptcha_site_key' => 'rc_pk_box_03',
+) );
+$box_html = $mgr_keys->render_widget( 'wp_login' );
+assert_true( strpos( $box_html, 'https://captcha.wenpai.net/v1/public/widget.js' ) !== false, 'P0-2: default box uses /v1/public/widget.js (not 404 /wordyeah-challenge.min.js)' );
+assert_true( strpos( $box_html, 'data-wordyeah-sitekey="wy_pk_box_01"' ) !== false, 'P0-2: default box reads wordyeah_site_key' );
+assert_true( strpos( $box_html, 'data-turnstile-sitekey="ts_pk_box_02"' ) !== false, 'P0-2: default box reads turnstile_site_key' );
+assert_true( strpos( $box_html, 'data-recaptcha-sitekey="rc_pk_box_03"' ) !== false, 'P0-2: default box reads recaptcha_site_key' );
+
+// P0-6: Admin enabled_forms toggles control runtime is_enabled() across all 8 integrations.
+$mgr_forms = new WPCaptcha_Integration_Manager( array(
+	'enabled_forms' => array( 'login', 'cf7' ),
+) );
+assert_true( $mgr_forms->is_enabled( 'wp_login' ) && $mgr_forms->is_enabled( 'login' ), 'P0-6: enabled_forms login enables wp_login' );
+assert_true( ! $mgr_forms->is_enabled( 'wp_register' ), 'P0-6: unchecked register disables wp_register' );
+assert_true( ! $mgr_forms->is_enabled( 'wp_lostpassword' ), 'P0-6: unchecked lostpassword disables wp_lostpassword' );
+assert_true( ! $mgr_forms->is_enabled( 'wp_comments' ), 'P0-6: unchecked comment disables wp_comments' );
+assert_true( ! $mgr_forms->is_enabled( 'woocommerce' ), 'P0-6: unchecked woocommerce disables woocommerce' );
+assert_true( $mgr_forms->is_enabled( 'cf7' ), 'P0-6: enabled_forms cf7 enables cf7' );
+assert_true( ! $mgr_forms->is_enabled( 'wpforms' ) && ! $mgr_forms->is_enabled( 'elementor' ), 'P0-6: unchecked wpforms/elementor disabled' );
+
+$mgr_none = new WPCaptcha_Integration_Manager( array( 'enabled_forms' => array() ) );
+assert_true( ! $mgr_none->is_enabled( 'wp_login' ) && ! $mgr_none->is_enabled( 'cf7' ), 'P0-6: empty enabled_forms disables all integrations' );
+
+// P1-7 Multisite safety: manager without override reads fresh options on every call.
+$GLOBALS['wp_options']['wpcaptcha_settings'] = array( 'enabled_forms' => array( 'login' ) );
+$mgr_live = new WPCaptcha_Integration_Manager();
+assert_true( $mgr_live->is_enabled( 'wp_login' ) && ! $mgr_live->is_enabled( 'wp_comments' ), 'P1-7 Multisite: reads blog A enabled_forms' );
+$GLOBALS['wp_options']['wpcaptcha_settings'] = array( 'enabled_forms' => array( 'comment' ) );
+assert_true( ! $mgr_live->is_enabled( 'wp_login' ) && $mgr_live->is_enabled( 'wp_comments' ), 'P1-7 Multisite: reflects switched blog B enabled_forms immediately' );
+$GLOBALS['wp_options'] = array();
+
+// P1-7 Token extraction respects primary_engine instead of blindly grabbing wordyeah_token.
+$_POST = array(
+	'wordyeah_token'         => 'stray_wy_token',
+	'cf-turnstile-response'  => 'real_ts_token',
+	'g-recaptcha-response'   => 'real_rc_token',
+	'wpcaptcha_fallback_used' => '0',
+);
+$mgr_ts = new WPCaptcha_Integration_Manager( array( 'primary_engine' => 'turnstile', 'fallback_engine' => 'wordyeah' ) );
+$GLOBALS['mock_verify_calls'] = array();
+$mgr_ts->verify_request( 'wp_login' );
+assert_true( 'real_ts_token' === $GLOBALS['mock_verify_calls'][0]['token'], 'P1-7 Token extraction picks cf-turnstile-response for Turnstile primary' );
+
+$mgr_rc = new WPCaptcha_Integration_Manager( array( 'primary_engine' => 'recaptcha', 'fallback_engine' => 'wordyeah' ) );
+$GLOBALS['mock_verify_calls'] = array();
+$mgr_rc->verify_request( 'wp_login' );
+assert_true( 'real_rc_token' === $GLOBALS['mock_verify_calls'][0]['token'], 'P1-7 Token extraction picks g-recaptcha-response for reCAPTCHA primary' );
+
+$_POST['wpcaptcha_fallback_used'] = '1';
+$GLOBALS['mock_verify_calls']     = array();
+$mgr_ts->verify_request( 'wp_login' );
+assert_true( 'stray_wy_token' === $GLOBALS['mock_verify_calls'][0]['token'], 'P1-7 Token extraction picks wordyeah_token when fallback_used=1 and fallback enabled' );
+$_POST = array();
 
 /* -------------------------------------------------------------------------
  * 2. Guard checks when third-party plugins are NOT installed
@@ -294,6 +360,12 @@ $GLOBALS['mock_verify_response'] = new WP_Error( 'invalid_token', 'Token invalid
 $res_fail = apply_filters( 'authenticate', $user_stub, 'alice', 'secret' );
 assert_true( is_wp_error( $res_fail ) && 'Token invalid' === $res_fail->get_error_message(), 'WP Login blocks with WP_Error on verification failure' );
 
+// P0-4: Spoofing POST woocommerce-login-nonce MUST NOT bypass WP login captcha!
+$_POST['woocommerce-login-nonce'] = 'forged_nonce_value';
+$res_spoof_login = apply_filters( 'authenticate', $user_stub, 'alice', 'secret' );
+assert_true( is_wp_error( $res_spoof_login ), 'P0-4: Spoofed POST woocommerce-login-nonce does NOT bypass WP Login' );
+unset( $_POST['woocommerce-login-nonce'] );
+
 // Registration
 $reg_errors = apply_filters( 'registration_errors', new WP_Error(), 'bob', 'bob@example.com' );
 assert_true( $reg_errors->has_errors(), 'WP Registration appends error on verification failure' );
@@ -303,6 +375,13 @@ $lp_errors = new WP_Error();
 do_action( 'lostpassword_post', $lp_errors, false );
 assert_true( $lp_errors->has_errors(), 'WP Lost Password appends error on verification failure' );
 
+// P0-4: Spoofing POST wc_reset_password without WooCommerce verification MUST NOT bypass WP Lost Password!
+$_POST['wc_reset_password'] = '1';
+$lp_spoof_errors = new WP_Error();
+do_action( 'lostpassword_post', $lp_spoof_errors, false );
+assert_true( $lp_spoof_errors->has_errors(), 'P0-4: Spoofed POST wc_reset_password does NOT bypass WP Lost Password' );
+unset( $_POST['wc_reset_password'] );
+
 // Comments
 $comment_blocked = false;
 try {
@@ -311,6 +390,10 @@ try {
 	$comment_blocked = ( 403 === $e->status );
 }
 assert_true( $comment_blocked, 'WP Comments calls wp_die(403) on verification failure' );
+
+// P1-7: REST comment verification returns WP_Error cleanly (never wp_die).
+$rest_comment_res = apply_filters( 'rest_preprocess_comment', array( 'comment_content' => 'REST Hi' ), new stdClass() );
+assert_true( is_wp_error( $rest_comment_res ), 'P1-7: REST comment returns WP_Error instead of calling wp_die()' );
 
 /* -------------------------------------------------------------------------
  * 4. WooCommerce Integration
@@ -340,6 +423,30 @@ assert_true( $woo_lp_err->has_errors(), 'Woo Lost Password blocks on failure' );
 do_action( 'woocommerce_checkout_process' );
 assert_true( count( $GLOBALS['wc_notices'] ) === 1 && 'error' === $GLOBALS['wc_notices'][0]['type'], 'Woo Classic Checkout adds error notice on failure' );
 
+// P0-4 Real WooCommerce login avoids double-verification ONLY after WooCommerce verification actually passed.
+reset_env();
+$mgr_wc  = new WPCaptcha_Integration_Manager( array() );
+$core_wc = new WPCaptcha_Integration_WP_Core( $mgr_wc );
+$woo_wc  = new WPCaptcha_Integration_WooCommerce( $mgr_wc );
+$core_wc->register();
+$woo_wc->register();
+$GLOBALS['mock_verify_response'] = true;
+$GLOBALS['mock_verify_calls']    = array();
+$wc_ok_err = apply_filters( 'woocommerce_process_login_errors', new WP_Error(), 'alice', 'pw' );
+assert_true( ! $wc_ok_err->has_errors() && $mgr_wc->is_flow_verified( 'login' ), 'P0-4: Passed Woo Login marks internal login flow verified' );
+$user_ok = (object) array( 'ID' => 7 );
+$auth_ok = apply_filters( 'authenticate', $user_ok, 'alice', 'pw' );
+assert_true( $auth_ok === $user_ok && 1 === count( $GLOBALS['mock_verify_calls'] ), 'P0-4: WP Core skips double-verification after verified Woo Login' );
+
+// P0-4 Real WooCommerce lost-password verified at priority 5 avoids double-verification in WP Core at priority 10.
+$mgr_wc->reset_verified_flows();
+$GLOBALS['mock_verify_calls'] = array();
+$_POST['wc_reset_password']   = 'true';
+$wc_lp_ok                     = new WP_Error();
+do_action( 'lostpassword_post', $wc_lp_ok, false );
+assert_true( ! $wc_lp_ok->has_errors() && 1 === count( $GLOBALS['mock_verify_calls'] ), 'P0-4: Woo Lost Password passes once without double-verification in WP Core' );
+unset( $_POST['wc_reset_password'] );
+
 /* -------------------------------------------------------------------------
  * 5. Contact Form 7 Integration
  * ------------------------------------------------------------------------- */
@@ -368,8 +475,16 @@ apply_filters( 'wpcf7_validate', $cf7_result, array( (object) array( 'basetype' 
 assert_true( count( $cf7_result->invalidated ) === 1, 'CF7 wpcf7_validate invalidates submission on failure' );
 
 /* -------------------------------------------------------------------------
- * 6. WPForms Integration
+ * 6. WPForms Integration (including deferred wpforms_loaded race safety)
  * ------------------------------------------------------------------------- */
+reset_env();
+$mgr_defer = new WPCaptcha_Integration_Manager( array() );
+$wpf_defer = new WPCaptcha_Integration_WPForms( $mgr_defer );
+$wpf_defer->register();
+assert_true( ! isset( $GLOBALS['wp_hooks']['wpforms_display_submit_before'] ), 'P1-7: WPForms defers hook attachment before wpforms_loaded' );
+do_action( 'wpforms_loaded' );
+assert_true( isset( $GLOBALS['wp_hooks']['wpforms_display_submit_before'] ), 'P1-7: WPForms attaches hooks cleanly on wpforms_loaded' );
+
 $GLOBALS['mock_wpforms_instance'] = (object) array(
 	'process' => (object) array( 'errors' => array() ),
 );
@@ -426,13 +541,17 @@ $css_path = ABSPATH . 'assets/css/wpcaptcha-front.css';
 $js_code  = file_get_contents( $js_path );
 $css_code = file_get_contents( $css_path );
 
-assert_true( strlen( $js_code ) <= 6144, 'wpcaptcha-guard.js is <= 6 KB raw (' . strlen( $js_code ) . ' bytes)' );
+assert_true( strlen( $js_code ) <= 12288, 'wpcaptcha-guard.js is <= 12 KB raw (' . strlen( $js_code ) . ' bytes)' );
 assert_true( strlen( $css_code ) <= 1536, 'wpcaptcha-front.css is <= 1.5 KB raw (' . strlen( $css_code ) . ' bytes)' );
 assert_true( strpos( $js_code, 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit' ) !== false, 'Guard JS uses official Turnstile URL' );
 assert_true( strpos( $js_code, 'https://www.recaptcha.net/recaptcha/api.js?render=explicit' ) !== false, 'Guard JS uses official recaptcha.net URL' );
 assert_true( strpos( $js_code, 'google.com' ) === false, 'Guard JS NEVER references google.com' );
 assert_true( strpos( $js_code, 'jQuery' ) === false && strpos( $js_code, '$(' ) === false, 'Guard JS has ZERO jQuery' );
 assert_true( strpos( $js_code, 'wpcaptcha:fallback' ) !== false, 'Guard JS dispatches wpcaptcha:fallback custom event' );
+assert_true( strpos( $js_code, 'callback: ok' ) !== false && strpos( $js_code, '"expired-callback"' ) !== false, 'P1-6: Turnstile waits for callback and handles expired-callback' );
+assert_true( strpos( $js_code, 'grecaptcha.execute' ) !== false && strpos( $js_code, 'grecaptcha.render' ) !== false, 'P1-6: reCAPTCHA supports both v3 execute and v2 render' );
+assert_true( strpos( $js_code, 'inputName: "wordyeah_token"' ) !== false, 'P1-6: mountWordYeah passes inputName wordyeah_token' );
+assert_true( strpos( $js_code, 'wpcf7invalid' ) !== false && strpos( $js_code, 'updated_checkout' ) !== false && strpos( $js_code, 'wpformsAjaxSubmitFailed' ) !== false && strpos( $js_code, 'elementor/popup/show' ) !== false, 'P1-6: Guard JS binds AJAX reset listeners for CF7, WooCommerce, WPForms, and Elementor' );
 preg_match_all( '/font-weight\s*:\s*([^;]+)/i', $css_code, $fw_matches );
 $all_fw_400 = ! empty( $fw_matches[1] ) && count( array_filter( $fw_matches[1], function ( $v ) { return '400' !== trim( $v ); } ) ) === 0;
 assert_true( $all_fw_400, 'Front CSS strictly enforces font-weight: 400' );
