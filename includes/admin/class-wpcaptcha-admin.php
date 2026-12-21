@@ -43,6 +43,23 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 				add_action( 'admin_init', array( $this, 'handle_post_actions' ) );
 			}
+			if (
+				defined( 'WPCAPTCHA_FILE' )
+				&& class_exists( 'Wenpai_Admin_Shell', false )
+				&& method_exists( 'Wenpai_Admin_Shell', 'register_plugin_links' )
+			) {
+				Wenpai_Admin_Shell::register_plugin_links(
+					WPCAPTCHA_FILE,
+					array(
+						'slug'         => self::PAGE_SLUG,
+						'menu_slug'    => self::PAGE_SLUG,
+						'homepage_url' => WPCaptcha_Ecosystem::DEFAULT_HOMEPAGE_URL,
+						'docs_url'     => WPCaptcha_Ecosystem::DEFAULT_DOCS_URL,
+						'support_url'  => WPCaptcha_Ecosystem::DEFAULT_FEEDBACK_URL,
+						'capability'   => self::CAPABILITY,
+					)
+				);
+			}
 		}
 
 		public function get_options() { return $this->options; }
@@ -50,10 +67,11 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 		public function get_ecosystem() { return $this->ecosystem; }
 
 		public function register_menu() {
-			$args = array(
+			$display = $this->ecosystem->get_display();
+			$args    = array(
 				'slug'       => self::PAGE_SLUG,
-				'label'      => '文派验证码',
-				'title'      => '文派验证码',
+				'label'      => $display['menu_label'],
+				'title'      => $display['brand'],
 				'capability' => self::CAPABILITY,
 				'render'     => array( $this, 'render_page' ),
 			);
@@ -65,14 +83,59 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				: false;
 		}
 
-		public function enqueue_assets( $hook_suffix = '' ) {
-			$is_page = class_exists( 'Wenpai_Admin_Menu', false ) && Wenpai_Admin_Menu::hook( self::PAGE_SLUG ) === $hook_suffix;
+		/**
+		 * Check whether the current admin screen belongs to WPCaptcha,
+		 * supporting standalone (settings_page_wpcaptcha / toplevel_page_wpcaptcha)
+		 * and WPCY suite-grouped (<parent>_page_wpcaptcha) hook suffixes.
+		 *
+		 * @param string $hook_suffix WordPress admin hook suffix.
+		 * @return bool
+		 */
+		public function is_plugin_admin_screen( $hook_suffix = '' ) {
+			$hook_suffix   = (string) $hook_suffix;
+			$suffix_needle = '_page_' . self::PAGE_SLUG;
+
+			if ( '' !== $hook_suffix ) {
+				if ( class_exists( 'Wenpai_Admin_Menu', false ) && Wenpai_Admin_Menu::hook( self::PAGE_SLUG ) === $hook_suffix ) {
+					return true;
+				}
+				if (
+					self::PAGE_SLUG === $hook_suffix
+					|| substr( $hook_suffix, -strlen( $suffix_needle ) ) === $suffix_needle
+				) {
+					return true;
+				}
+			}
+
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only screen check.
 			if ( isset( $_GET['page'] ) && self::PAGE_SLUG === self::clean_key( $_GET['page'] ) ) {
-				$is_page = true;
+				return true;
 			}
-			if ( $is_page && class_exists( 'Wenpai_Admin_Loader', false ) ) {
-				Wenpai_Admin_Loader::enqueue( array( 'full' => true ) );
+
+			if ( function_exists( 'get_current_screen' ) ) {
+				$screen = get_current_screen();
+				if ( is_object( $screen ) && ! empty( $screen->id ) ) {
+					$screen_id = (string) $screen->id;
+					if (
+						self::PAGE_SLUG === $screen_id
+						|| substr( $screen_id, -strlen( $suffix_needle ) ) === $suffix_needle
+					) {
+						return true;
+					}
+				}
+			}
+
+			return false;
+		}
+
+		public function enqueue_assets( $hook_suffix = '' ) {
+			if ( $this->is_plugin_admin_screen( $hook_suffix ) && class_exists( 'Wenpai_Admin_Loader', false ) ) {
+				Wenpai_Admin_Loader::enqueue(
+					array(
+						'full' => true,
+						'body' => 'wpcaptcha-admin',
+					)
+				);
 			}
 		}
 
@@ -124,27 +187,42 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				return;
 			}
 			$tab           = $this->get_current_tab( $explicit_tab );
-			$binding       = $this->ecosystem->get_site_binding();
-			$white_labeled = $this->ecosystem->is_white_labeled();
-			$brand_name    = ( $white_labeled && '' !== $binding['brand_name'] ) ? $binding['brand_name'] : '文派验证码';
+			$display       = $this->ecosystem->get_display();
+			$white_labeled = ! empty( $display['whitelabel'] );
+			$brand_name    = $display['brand'];
 			$ico           = static function ( $name ) {
 				return class_exists( 'Wenpai_Admin_Icons', false ) ? Wenpai_Admin_Icons::svg( $name ) : '';
 			};
+			$ver        = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.1';
 			$shell_args = array(
-				'slug' => self::PAGE_SLUG, 'name' => $brand_name, 'mark_html' => self::brand_mark_svg(),
-				'home_url' => $this->get_tab_url( 'overview' ), 'current' => $tab, 'tabs' => $this->get_tabs(),
-				'whitelabel' => $white_labeled,
-				'help_url' => $white_labeled ? '' : 'https://wenpai.org/docs/wpcaptcha',
-				'help_label' => '文档', 'help_icon_html' => $ico( 'help' ),
-				'feedback_url' => $white_labeled ? '' : 'https://meta.cyberforums.com/new-topic?category_id=2&tags=wpcaptcha',
-				'feedback_label' => '反馈', 'feedback_icon_html' => $ico( 'feedback' ),
-				'version' => $brand_name . ' v' . ( defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.0' ),
-				'links' => $white_labeled ? array() : array( array( 'label' => '使用文档', 'url' => 'https://wenpai.org/docs/wpcaptcha' ) ),
+				'slug'               => self::PAGE_SLUG,
+				'name'               => $brand_name,
+				'mark_html'          => self::brand_mark_svg(),
+				'home_url'           => $this->get_tab_url( 'overview' ),
+				'current'            => $tab,
+				'tabs'               => $this->get_tabs(),
+				'row_icon_style'     => 'bare',
+				'whitelabel'         => $white_labeled,
+				'help_url'           => $this->get_tab_url( 'help' ),
+				'help_label'         => '帮助',
+				'help_icon_html'     => $ico( 'help' ),
+				'feedback_url'       => $display['feedback_url'],
+				'feedback_label'     => '反馈',
+				'feedback_icon_html' => $ico( 'feedback' ),
+				'version'            => $display['plugin_name'] . ' ' . $ver,
+				'doc_url'            => $display['docs_url'],
+				'doc_label'          => '使用文档',
 			);
 
 			Wenpai_Admin_Shell::open( $shell_args );
 			$this->render_flash_notice();
-			$map = array( 'overview' => 'WPCaptcha_Admin_Overview', 'engines' => 'WPCaptcha_Admin_Engines', 'forms' => 'WPCaptcha_Admin_Forms', 'tools' => 'WPCaptcha_Admin_Tools' );
+			$map = array(
+				'overview' => 'WPCaptcha_Admin_Overview',
+				'engines'  => 'WPCaptcha_Admin_Engines',
+				'forms'    => 'WPCaptcha_Admin_Forms',
+				'tools'    => 'WPCaptcha_Admin_Tools',
+				'help'     => 'WPCaptcha_Admin_Help',
+			);
 			$cls = isset( $map[ $tab ] ) ? $map[ $tab ] : 'WPCaptcha_Admin_Overview';
 			if ( class_exists( $cls ) ) {
 				call_user_func( array( $cls, 'render' ), $this );
@@ -372,7 +450,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 
 		private function normalize_tab( $tab ) {
 			$tab = self::clean_key( $tab );
-			return in_array( $tab, array( 'overview', 'engines', 'forms', 'tools' ), true ) ? $tab : 'overview';
+			return in_array( $tab, array( 'overview', 'engines', 'forms', 'tools', 'help' ), true ) ? $tab : 'overview';
 		}
 
 		private static function clean_key( $raw ) {

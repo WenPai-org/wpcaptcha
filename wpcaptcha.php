@@ -6,8 +6,8 @@
  * Version: 1.0.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
- * Author: WenPai
- * Author URI: https://wenpai.org
+ * Author: 文派开源
+ * Author URI: https://wpcy.com
  * License: GPLv2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
  * Text Domain: wpcaptcha
@@ -130,11 +130,12 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 		 */
 		private function __construct() {
 			$this->options        = new WPCaptcha_Options();
-			$this->ecosystem      = new WPCaptcha_Ecosystem();
 			$this->failopen_l1    = new WPCaptcha_FailOpen_L1();
 			$this->engine_manager = new WPCaptcha_Engine_Manager( $this->options, $this->failopen_l1 );
+			$this->ecosystem      = new WPCaptcha_Ecosystem( $this->options, $this->engine_manager );
 
 			WPCaptcha_Interop::set_runtime( $this->engine_manager, $this->ecosystem );
+			$this->ecosystem->register_hooks();
 			WPCaptcha_CLI::register();
 			WPCaptcha_Abilities::init();
 

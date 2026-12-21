@@ -21,6 +21,7 @@ $GLOBALS['wp_mock_filters']        = array();
 $GLOBALS['wp_mock_styles']         = array();
 $GLOBALS['wp_mock_scripts']        = array();
 $GLOBALS['wp_mock_options_pages']  = array();
+$GLOBALS['wp_mock_submenu_pages']  = array();
 $GLOBALS['wp_mock_can_manage']     = true;
 
 class WP_Error {
@@ -97,15 +98,36 @@ function add_options_page( $page_title, $menu_title, $cap, $slug, $cb ) {
 	$GLOBALS['wp_mock_options_pages'][ $slug ] = array( 'title' => $page_title, 'label' => $menu_title, 'cap' => $cap, 'cb' => $cb );
 	return 'settings_page_' . $slug;
 }
+function add_submenu_page( $parent_slug, $page_title, $menu_title, $cap, $slug, $cb = '' ) {
+	$GLOBALS['wp_mock_submenu_pages'][ $slug ] = array( 'parent' => $parent_slug, 'title' => $page_title, 'label' => $menu_title, 'cap' => $cap, 'cb' => $cb );
+	return sanitize_key( $parent_slug ) . '_page_' . $slug;
+}
 function wp_register_style( $handle, $src, $deps = array(), $ver = false ) { $GLOBALS['wp_mock_styles'][ $handle ] = array( 'src' => $src, 'enqueued' => false ); }
 function wp_enqueue_style( $handle ) { $GLOBALS['wp_mock_styles'][ $handle ]['enqueued'] = true; }
 function wp_register_script( $handle, $src, $deps = array(), $ver = false, $in_footer = false ) { $GLOBALS['wp_mock_scripts'][ $handle ] = array( 'src' => $src, 'enqueued' => false ); }
 function wp_enqueue_script( $handle ) { $GLOBALS['wp_mock_scripts'][ $handle ]['enqueued'] = true; }
 function add_action( $tag, $cb, $prio = 10 ) { $GLOBALS['wp_mock_actions'][ $tag ][] = $cb; }
-function add_filter( $tag, $cb, $prio = 10 ) { $GLOBALS['wp_mock_filters'][ $tag ][] = $cb; }
+function add_filter( $tag, $cb, $prio = 10, $accepted_args = 1 ) {
+	$GLOBALS['wp_mock_filters'][ $tag ][] = array( 'cb' => $cb, 'args' => (int) $accepted_args );
+}
+function remove_all_filters( $tag ) { unset( $GLOBALS['wp_mock_filters'][ $tag ] ); }
 function has_filter( $tag, $cb = false ) { return ! empty( $GLOBALS['wp_mock_filters'][ $tag ] ); }
 function do_action( $tag ) {}
-function apply_filters( $tag, $value ) { return $value; }
+function apply_filters( $tag, $value ) {
+	if ( empty( $GLOBALS['wp_mock_filters'][ $tag ] ) || ! is_array( $GLOBALS['wp_mock_filters'][ $tag ] ) ) {
+		return $value;
+	}
+	$args = func_get_args();
+	array_shift( $args ); // Remove $tag.
+	foreach ( $GLOBALS['wp_mock_filters'][ $tag ] as $entry ) {
+		$cb = is_array( $entry ) && isset( $entry['cb'] ) ? $entry['cb'] : $entry;
+		if ( is_callable( $cb ) ) {
+			$max_args = is_array( $entry ) && isset( $entry['args'] ) ? max( 1, (int) $entry['args'] ) : count( $args );
+			$args[0]  = call_user_func_array( $cb, array_slice( $args, 0, $max_args ) );
+		}
+	}
+	return $args[0];
+}
 function wp_register_ability( $name, $config ) {}
 function wp_salt( $scheme = 'auth' ) { return 'admin-test-salt-' . $scheme; }
 function wp_remote_retrieve_response_code( $r ) { return isset( $r['response']['code'] ) ? (int) $r['response']['code'] : 0; }
@@ -159,7 +181,7 @@ assert_true( ! empty( $GLOBALS['wp_mock_scripts']['wenpai-admin-ui']['enqueued']
 
 // 2. Overview Empty / Unconfigured state.
 $html_empty = render_tab( $admin, 'overview' );
-assert_true( false !== strpos( $html_empty, 'class="wenpai-app"' ), 'A2.1 Overview renders .wenpai-app shell' );
+assert_true( 1 === preg_match( '/class="[^"]*\bwenpai-app\b/', $html_empty ), 'A2.1 Overview renders .wenpai-app shell' );
 assert_true( false !== strpos( $html_empty, '尚未配置验证码站点密钥' ), 'A2.2 Overview shows empty/unconfigured prompt when sitekey is unset' );
 assert_true( false !== strpos( $html_empty, 'tab=engines' ), 'A2.3 Empty state links to engines tab' );
 
@@ -188,9 +210,9 @@ update_option(
 	array( 'site_id' => 'wpcy_site_8899', 'bound' => true, 'white_label' => false )
 );
 
-foreach ( array( 'overview', 'engines', 'forms', 'tools' ) as $tab_id ) {
+foreach ( array( 'overview', 'engines', 'forms', 'tools', 'help' ) as $tab_id ) {
 	$html = render_tab( $admin, $tab_id );
-	assert_true( false !== strpos( $html, 'class="wenpai-app"' ), "A3.{$tab_id}.1 Tab {$tab_id} renders .wenpai-app" );
+	assert_true( 1 === preg_match( '/class="[^"]*\bwenpai-app\b/', $html ), "A3.{$tab_id}.1 Tab {$tab_id} renders .wenpai-app" );
 	assert_true( false === strpos( $html, $raw_wy_secret ), "A3.{$tab_id}.2 Tab {$tab_id} leaks zero raw WordYeah secret" );
 	assert_true( false === strpos( $html, $raw_ts_secret ), "A3.{$tab_id}.3 Tab {$tab_id} leaks zero raw Turnstile secret" );
 	assert_true( false === strpos( $html, $raw_rc_secret ), "A3.{$tab_id}.4 Tab {$tab_id} leaks zero raw reCAPTCHA secret" );
@@ -319,6 +341,154 @@ $reset_all = $admin->handle_post_actions( array(
 assert_true( true === $reset_all['ok'], 'A10.5 Reset settings succeeds' );
 assert_true( 'wordyeah' === $plugin->options->get( 'primary_engine' ), 'A10.6 Reset restores default primary_engine=wordyeah' );
 assert_true( '' === $plugin->options->get( 'wordyeah_secret_key' ), 'A10.7 Reset clears stored secrets' );
+
+// 11. L0 Contract 1: Wenpai_Admin_Menu standalone & WPCY nested hook suffix asset enqueuing.
+Wenpai_Admin_Menu::reset_for_tests();
+add_filter(
+	'wenpai_admin_ui_suite_parent_slug',
+	function ( $parent, $slug ) {
+		return 'wpcaptcha' === $slug ? 'wpcy' : $parent;
+	},
+	10,
+	2
+);
+$nested_hook = $admin->register_menu();
+assert_true( 'wpcy_page_wpcaptcha' === $nested_hook, 'A11.1 Menu registers under WPCY parent when suite grouping filter is active' );
+assert_true( false !== strpos( $admin->get_tab_url( 'help' ), 'admin.php?page=wpcaptcha&tab=help' ), 'A11.2 Nested tab URL resolves to admin.php?page=wpcaptcha' );
+
+$GLOBALS['wp_mock_styles']  = array();
+$GLOBALS['wp_mock_scripts'] = array();
+unset( $_GET['page'] );
+$admin->enqueue_assets( 'edit.php' );
+assert_true( empty( $GLOBALS['wp_mock_styles']['wenpai-admin-ui']['enqueued'] ), 'A11.3 Does not enqueue kit assets on unrelated admin screens' );
+
+$admin->enqueue_assets( 'wenpai_page_wpcaptcha' );
+assert_true( ! empty( $GLOBALS['wp_mock_styles']['wenpai-admin-ui']['enqueued'] ), 'A11.4 Enqueues kit CSS for generic <parent>_page_wpcaptcha hook suffix' );
+assert_true( ! empty( $GLOBALS['wp_mock_scripts']['wenpai-admin-ui']['enqueued'] ), 'A11.5 Enqueues kit JS for generic <parent>_page_wpcaptcha hook suffix' );
+
+$GLOBALS['wp_mock_styles']  = array();
+$GLOBALS['wp_mock_scripts'] = array();
+$admin->enqueue_assets( 'toplevel_page_wpcaptcha' );
+assert_true( ! empty( $GLOBALS['wp_mock_styles']['wenpai-admin-ui']['enqueued'] ), 'A11.6 Enqueues kit CSS for toplevel_page_wpcaptcha hook suffix' );
+
+remove_all_filters( 'wenpai_admin_ui_suite_parent_slug' );
+Wenpai_Admin_Menu::reset_for_tests();
+$standalone_hook = $admin->register_menu();
+assert_true( 'settings_page_wpcaptcha' === $standalone_hook, 'A11.7 Restores standalone settings_page_wpcaptcha when suite grouping is inactive' );
+
+// 12. L0 Contract 2: wenpai_plugin_display white-label brand, docs/help URLs, subtitle.
+update_option( WPCaptcha_Ecosystem::SITE_BINDING_OPTION, array() );
+$default_display = $plugin->ecosystem->get_display();
+assert_true( '文派验证码' === $default_display['brand'] && '文派验证码' === $default_display['name'], 'A12.1 Default display brand/name is 文派验证码' );
+assert_true( false === $default_display['whitelabel'] && false === $default_display['hide_links'], 'A12.2 Default display has whitelabel=false' );
+assert_true( '' !== $default_display['docs_url'] && '' !== $default_display['subtitle'], 'A12.3 Default display exposes docs_url and subtitle' );
+
+add_filter(
+	'wenpai_plugin_display',
+	function ( $display, $slug ) {
+		if ( 'wpcaptcha' !== $slug ) {
+			return $display;
+		}
+		$display['brand']      = '盾牌验证';
+		$display['subtitle']   = '企业定制表单防护';
+		$display['docs_url']   = 'https://agency.example.net/captcha-docs';
+		$display['whitelabel'] = true;
+		$display['hide_links'] = true;
+		return $display;
+	},
+	10,
+	2
+);
+$wl_display = $plugin->ecosystem->get_display();
+assert_true( '盾牌验证' === $wl_display['brand'] && '盾牌验证' === $wl_display['name'], 'A12.4 wenpai_plugin_display overrides brand and name' );
+assert_true( '企业定制表单防护' === $wl_display['subtitle'], 'A12.5 wenpai_plugin_display overrides subtitle' );
+assert_true( 'https://agency.example.net/captcha-docs' === $wl_display['docs_url'], 'A12.6 wenpai_plugin_display preserves custom agency docs_url under white-label' );
+assert_true( '' === $wl_display['feedback_url'] && '' === $wl_display['homepage_url'], 'A12.7 White-label hides official WenPai feedback and homepage URLs' );
+assert_true( true === $plugin->ecosystem->is_white_labeled(), 'A12.8 is_white_labeled() honors wenpai_plugin_display filter' );
+
+$html_wl_help = render_tab( $admin, 'help' );
+assert_true( false !== strpos( $html_wl_help, '盾牌验证' ), 'A12.9 White-label brand renders in admin shell' );
+assert_true( false === strpos( $html_wl_help, 'meta.cyberforums.com' ), 'A12.10 White-label Help tab hides official feedback link' );
+assert_true( false === strpos( $html_wl_help, 'https://wpcy.com/captcha' ), 'A12.11 White-label Help tab hides official homepage link' );
+remove_all_filters( 'wenpai_plugin_display' );
+
+// 13. L0 Contract 3: wenpai_site_diagnostics & zero secret/site key leakage.
+$diag_wy_site   = 'wy_pk_DIAG_SECRET_GUARD_111';
+$diag_wy_secret = 'wy_sk_DIAG_SECRET_GUARD_222';
+$diag_ts_site   = 'ts_pk_DIAG_SECRET_GUARD_333';
+$diag_ts_secret = 'ts_sk_DIAG_SECRET_GUARD_444';
+$diag_rc_site   = 'rc_pk_DIAG_SECRET_GUARD_555';
+$diag_rc_secret = 'rc_sk_DIAG_SECRET_GUARD_666';
+
+$plugin->options->update( array(
+	'primary_engine'       => 'wordyeah',
+	'fallback_engine'      => 'wordyeah',
+	'wordyeah_site_key'    => $diag_wy_site,
+	'wordyeah_secret_key'  => $diag_wy_secret,
+	'turnstile_site_key'   => $diag_ts_site,
+	'turnstile_secret_key' => $diag_ts_secret,
+	'recaptcha_site_key'   => $diag_rc_site,
+	'recaptcha_secret_key' => $diag_rc_secret,
+	'fail_open_l1'         => true,
+	'enabled_forms'        => array( 'login', 'register', 'comment' ),
+) );
+$plugin->engine_manager->reset_circuit();
+
+$diag_entries = apply_filters( 'wenpai_site_diagnostics', array() );
+assert_true( isset( $diag_entries['wpcaptcha'] ) && is_array( $diag_entries['wpcaptcha'] ), 'A13.1 wenpai_site_diagnostics returns entry keyed by wpcaptcha' );
+$diag_entry = $diag_entries['wpcaptcha'];
+assert_true( 'wpcaptcha' === $diag_entry['slug'], 'A13.2 Diagnostics entry includes slug=wpcaptcha' );
+assert_true( ! empty( $diag_entry['name'] ) && ! empty( $diag_entry['version'] ), 'A13.3 Diagnostics entry includes name and version' );
+assert_true( 'active' === $diag_entry['status'] && ! empty( $diag_entry['summary'] ), 'A13.4 Diagnostics entry includes status=active and summary' );
+assert_true( ! empty( $diag_entry['items'] ) && count( $diag_entry['items'] ) >= 4, 'A13.5 Diagnostics entry includes structured items (provider, forms, failover, WP/PHP)' );
+
+$diag_json = json_encode( $diag_entry, JSON_UNESCAPED_UNICODE );
+assert_true( false !== strpos( $diag_json, '无言验证' ), 'A13.6 Diagnostics items include active captcha provider' );
+assert_true( false !== strpos( $diag_json, '登录' ) && false !== strpos( $diag_json, '注册' ) && false !== strpos( $diag_json, '评论' ), 'A13.7 Diagnostics items include protected surfaces (login/register/comment)' );
+assert_true( false !== strpos( $diag_json, '应急放行' ) && false !== strpos( $diag_json, 'PHP' ), 'A13.8 Diagnostics items include fail-open state and PHP version' );
+
+foreach ( array( $diag_wy_site, $diag_wy_secret, $diag_ts_site, $diag_ts_secret, $diag_rc_site, $diag_rc_secret ) as $kidx => $sensitive ) {
+	$n = $kidx + 1;
+	assert_true( false === strpos( $diag_json, $sensitive ), "A13.9.{$n} wenpai_site_diagnostics never exposes site/secret key #{$n}" );
+}
+
+$kit_collected = Wenpai_Admin_UI::site_diagnostics_collect();
+assert_true( 1 === count( $kit_collected ) && 'wpcaptcha' === $kit_collected[0]['slug'], 'A13.10 Wenpai_Admin_UI::site_diagnostics_collect() normalizes wpcaptcha entry cleanly' );
+
+$legacy_diag = apply_filters( 'wenpai_admin_ui_site_diagnostics', array() );
+assert_true( isset( $legacy_diag['wpcaptcha'] ), 'A13.11 wenpai_admin_ui_site_diagnostics mirror filter also returns wpcaptcha entry' );
+
+// 14. L0 Contract 4: wpcy_service_status across active, degraded, and unconfigured states.
+$svc_active = apply_filters( 'wpcy_service_status', array(), array() );
+assert_true( isset( $svc_active['wpcaptcha'] ) && is_array( $svc_active['wpcaptcha'] ), 'A14.1 wpcy_service_status returns entry keyed by wpcaptcha' );
+assert_true( true === $svc_active['wpcaptcha']['configured'] && true === $svc_active['wpcaptcha']['active'], 'A14.2 Configured healthy plugin reports configured=true, active=true' );
+assert_true( 'ok' === $svc_active['wpcaptcha']['state'] && ! empty( $svc_active['wpcaptcha']['summary'] ), 'A14.3 Active service status returns state=ok and summary' );
+assert_true( false !== strpos( $svc_active['wpcaptcha']['settings_url'], 'page=wpcaptcha' ) && $svc_active['wpcaptcha']['action_url'] === $svc_active['wpcaptcha']['settings_url'], 'A14.4 Service status returns valid settings_url and action_url' );
+
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'upstream_timeout' );
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'upstream_timeout' );
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'upstream_timeout' );
+$svc_degraded = apply_filters( 'wpcy_service_status', array(), array() );
+assert_true( true === $svc_degraded['wpcaptcha']['configured'] && false === $svc_degraded['wpcaptcha']['active'], 'A14.5 Open circuit reports configured=true, active=false' );
+assert_true( 'warn' === $svc_degraded['wpcaptcha']['state'] && 'degraded' === $svc_degraded['wpcaptcha']['status'], 'A14.6 Open circuit reports state=warn, status=degraded' );
+$plugin->engine_manager->reset_circuit();
+
+$plugin->options->update( array( 'wordyeah_site_key' => '', 'wordyeah_secret_key' => '' ) );
+$svc_unconf = apply_filters( 'wpcy_service_status', array(), array() );
+assert_true( false === $svc_unconf['wpcaptcha']['configured'] && false === $svc_unconf['wpcaptcha']['active'], 'A14.7 Unconfigured plugin reports configured=false, active=false' );
+assert_true( 'warn' === $svc_unconf['wpcaptcha']['state'] && false !== strpos( $svc_unconf['wpcaptcha']['settings_url'], 'tab=engines' ), 'A14.8 Unconfigured service status points to engines tab' );
+
+// 15. Help tab: kit help_page(), scoped affiliated_plugins (wp-china-yes + wpcomments only), zero key leaks.
+$plugin->options->update( array(
+	'wordyeah_site_key'   => $diag_wy_site,
+	'wordyeah_secret_key' => $diag_wy_secret,
+) );
+$html_help = render_tab( $admin, 'help' );
+assert_true( false !== strpos( $html_help, '使用指南与常见问题' ), 'A15.1 Help tab renders kit help_page() FAQ card' );
+assert_true( false !== strpos( $html_help, '文派叶子' ), 'A15.2 Help tab affiliated_plugins includes wp-china-yes' );
+assert_true( false !== strpos( $html_help, '文派评论' ), 'A15.3 Help tab affiliated_plugins includes wpcomments' );
+assert_true( false === strpos( $html_help, '文派别名' ) && false === strpos( $html_help, '笔笙编辑器' ), 'A15.4 Help tab affiliated_plugins excludes unrelated WenPai plugins' );
+assert_true( false === strpos( $html_help, $diag_wy_site ) && false === strpos( $html_help, $diag_wy_secret ), 'A15.5 Help tab diagnostics never exposes site key or secret key' );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

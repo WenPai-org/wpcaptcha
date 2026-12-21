@@ -9,11 +9,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+require_once __DIR__ . '/trait-wenpai-admin-ui-widgets-helpers.php';
+
 if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 	/**
 	 * Copy button, code blocks, status list, license card, dashboard widget, quick edit, and action links.
 	 */
 	trait Wenpai_Admin_UI_Widgets {
+		use Wenpai_Admin_UI_Widgets_Helpers;
 
 		/**
 		 * Echo a copy-to-clipboard button (0.8).
@@ -170,12 +173,15 @@ if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 		 * @param array $args {
 		 *     Helper arguments.
 		 *
-		 *     @type string $code    Code content (required; missing → doing_it_wrong + '').
-		 *     @type bool   $copy    Add a ghost copy_button with the literal text. Default true.
-		 *     @type array  $button  Extra copy_button args (label, done_label, variant…);
-		 *                           text is always the code value, variant defaults ghost.
-		 *     @type string $class   Extra classes on the .wenpai-code-row wrapper.
-		 *     @type array  $attrs   Extra attributes on the wrapper.
+		 *     @type string $code         Code content (required; missing -> doing_it_wrong + '').
+		 *     @type bool   $copy         Add a ghost copy_button with the literal text. Default true.
+		 *     @type array  $button       Extra copy_button args (label, done_label, variant...);
+		 *                                text is always the code value, variant defaults ghost.
+		 *     @type array  $actions      Optional trailing button argument arrays rendered via button_html() (0.15.0+).
+		 *     @type string $actions_html Optional trailing action HTML (kses control) (0.15.0+).
+		 *     @type string $result_id    Optional id for a hidden live-status <p class="wenpai-field__result"> right under the row (0.15.0+).
+		 *     @type string $class        Extra classes on the .wenpai-code-row wrapper.
+		 *     @type array  $attrs        Extra attributes on the wrapper.
 		 * }
 		 * @return string
 		 */
@@ -186,7 +192,19 @@ if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 				return '';
 			}
 			$code = (string) $args['code'];
-			$html = '<span class="' . esc_attr( self::classes( array( 'wenpai-code-row', self::extra_class( $args ) ) ) ) . '"' . self::extra_attrs( $args ) . '>'
+			$acts = '';
+			if ( isset( $args['actions'] ) && is_array( $args['actions'] ) ) {
+				foreach ( $args['actions'] as $act_btn ) {
+					if ( is_array( $act_btn ) ) {
+						$acts .= self::button_html( $act_btn );
+					}
+				}
+			}
+			if ( isset( $args['actions_html'] ) && '' !== (string) $args['actions_html'] ) {
+				$acts .= self::kses( (string) $args['actions_html'], 'control' );
+			}
+			$cls  = self::classes( array( 'wenpai-code-row', '' !== $acts ? 'wenpai-code-row--actions' : '', self::extra_class( $args ) ) );
+			$html = '<span class="' . esc_attr( $cls ) . '"' . self::extra_attrs( $args ) . '>'
 				. '<code class="wenpai-code">' . esc_html( $code ) . '</code>';
 			if ( ! array_key_exists( 'copy', $args ) || $args['copy'] ) {
 				$btn         = isset( $args['button'] ) && is_array( $args['button'] ) ? $args['button'] : array();
@@ -194,7 +212,11 @@ if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 				$btn['text'] = $code;
 				$html       .= self::copy_button_html( $btn );
 			}
-			return $html . '</span>';
+			$html .= $acts . '</span>';
+			if ( isset( $args['result_id'] ) && '' !== (string) $args['result_id'] ) {
+				$html .= '<p class="wenpai-field__result" id="' . esc_attr( (string) $args['result_id'] ) . '" role="status" aria-live="polite" hidden></p>';
+			}
+			return $html;
 		}
 
 		/**
@@ -213,41 +235,76 @@ if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 		 * @param array $args {
 		 *     Helper arguments.
 		 *
-		 *     @type array $items array of array(
-		 *                       'label'       => row label (dt),
-		 *                       'value'       => row value (dd, escaped),
-		 *                       'value_html'  => row value HTML (kses post), wins over value,
-		 *                       'state'       => ''|ok|warn|bad|accent → is-{state} chip,
-		 *                       'state_label' => chip text (default: the state token),
-		 *                       'desc'        => optional .meta note inside dd,
-		 *                     ).
-		 *     @type string $class Extra classes on dl.
-		 *     @type array  $attrs Extra attributes on dl.
+		 *     @type array  $items   array of array(
+		 *                             'label'       => row label (dt),
+		 *                             'value'       => row value (dd, escaped),
+		 *                             'value_html'  => row value HTML (kses post), wins over value,
+		 *                             'tone'        => ''|ok|warn|bad|accent -> semantic value text color without dots (recommended Direction 1),
+		 *                             'icon'        => optional Wenpai_Admin_Icons semantic glyph before value (e.g. check|warn|error, 0.15.0+),
+		 *                             'dot'         => ''|ok|warn|bad|accent -> optional live-status dot ONLY when real-time heartbeat is needed,
+		 *                             'href'        => optional link URL wrapping value (renders subtle chevron-right unless chevron => false, 0.15.0+),
+		 *                             'chevron'     => bool, default true when href is set (0.15.0+),
+		 *                             'target'      => optional link target when href is set (0.15.0+),
+		 *                             'state'       => ''|ok|warn|bad|accent -> is-{state} chip,
+		 *                             'state_label' => chip text (default: the state token; also renders muted chip when state is ''),
+		 *                             'desc'        => optional .meta note inside dd,
+		 *                             'action_html' => optional right-aligned action HTML (kses post) after chip,
+		 *                           ).
+		 *     @type bool   $compact Flush horizontal key-value layout with right-aligned tabular values (0.15.0+).
+		 *     @type string $class   Extra classes on dl.
+		 *     @type array  $attrs   Extra attributes on dl.
 		 * }
 		 * @return string
 		 */
 		public static function status_list_html( $args = array() ) {
-			$args  = self::args( $args, 'Wenpai_Admin_UI::status_list' );
-			$items = isset( $args['items'] ) && is_array( $args['items'] ) ? $args['items'] : array();
-			$html  = '<dl class="' . esc_attr( self::classes( array( 'wenpai-status-list', self::extra_class( $args ) ) ) ) . '"' . self::extra_attrs( $args ) . '>';
+			$args    = self::args( $args, 'Wenpai_Admin_UI::status_list' );
+			$items   = isset( $args['items'] ) && is_array( $args['items'] ) ? $args['items'] : array();
+			$compact = ! empty( $args['compact'] );
+			$dl_cls  = self::classes( array( 'wenpai-status-list', $compact ? 'wenpai-status-list--compact' : '', self::extra_class( $args ) ) );
+			$html    = '<dl class="' . esc_attr( $dl_cls ) . '"' . self::extra_attrs( $args ) . '>';
 			foreach ( $items as $item ) {
 				if ( ! is_array( $item ) ) {
 					continue;
 				}
-				$kv    = self::item_kv( $item, array( 'label', 'value', 'state' ) );
-				$state = self::state( $kv['state'], array( '', 'ok', 'warn', 'bad', 'accent' ), '', 'Wenpai_Admin_UI::status_list' );
-				$html .= '<div class="wenpai-status-list__row"><dt>' . esc_html( (string) $kv['label'] ) . '</dt><dd>';
-				if ( isset( $item['value_html'] ) && '' !== (string) $item['value_html'] ) {
-					$html .= self::kses( (string) $item['value_html'], 'post' );
+				$kv       = self::item_kv( $item, array( 'label', 'value', 'state' ) );
+				$state    = self::state( $kv['state'], array( '', 'ok', 'warn', 'bad', 'accent' ), '', 'Wenpai_Admin_UI::status_list' );
+				$dot      = isset( $item['dot'] ) ? self::state( $item['dot'], array( '', 'ok', 'warn', 'bad', 'accent' ), '', 'Wenpai_Admin_UI::status_list' ) : '';
+				$tone     = isset( $item['tone'] ) ? self::state( $item['tone'], array( '', 'ok', 'warn', 'bad', 'accent' ), '', 'Wenpai_Admin_UI::status_list' ) : '';
+				$ico_name = isset( $item['icon'] ) ? (string) $item['icon'] : '';
+				$ico_html = '' !== $ico_name && class_exists( 'Wenpai_Admin_Icons', false ) && Wenpai_Admin_Icons::has( $ico_name )
+					? Wenpai_Admin_Icons::svg( $ico_name, 'wenpai-ico wenpai-status-list__ico' )
+					: '';
+				$stext    = isset( $item['state_label'] ) ? trim( (string) $item['state_label'] ) : '';
+				$dot_html = '' !== $dot ? '<i class="wenpai-status-dot is-' . esc_attr( $dot ) . '" aria-hidden="true"></i>' : '';
+				$lead     = $ico_html . $dot_html;
+				$val_html = isset( $item['value_html'] ) && '' !== (string) $item['value_html']
+					? self::kses( (string) $item['value_html'], 'post' )
+					: esc_html( (string) $kv['value'] );
+				$href     = isset( $item['href'] ) ? (string) $item['href'] : '';
+				if ( '' !== $href ) {
+					$link_cls = self::classes( array( 'wenpai-status-list__link', '' !== $tone ? 'is-' . $tone : '' ) );
+					$tgt      = ! empty( $item['target'] ) ? ' target="' . esc_attr( (string) $item['target'] ) . '" rel="noopener noreferrer"' : '';
+					$show_chv = ! isset( $item['chevron'] ) || (bool) $item['chevron'];
+					$chv_html = $show_chv && class_exists( 'Wenpai_Admin_Icons', false ) && Wenpai_Admin_Icons::has( 'chevron-right' )
+						? Wenpai_Admin_Icons::svg( 'chevron-right', 'wenpai-ico wenpai-status-list__chev' )
+						: '';
+					$val_cell = '<a class="' . esc_attr( $link_cls ) . '" href="' . esc_url( $href ) . '"' . $tgt . '>' . $lead . $val_html . $chv_html . '</a>';
+				} elseif ( '' !== $tone || '' !== $ico_html ) {
+					$val_cls  = self::classes( array( 'wenpai-status-list__val', '' !== $tone ? 'is-' . $tone : '' ) );
+					$val_cell = '<span class="' . esc_attr( $val_cls ) . '">' . $lead . $val_html . '</span>';
 				} else {
-					$html .= esc_html( (string) $kv['value'] );
+					$val_cell = $dot_html . $val_html;
 				}
-				if ( '' !== $state ) {
-					$stext = isset( $item['state_label'] ) && '' !== (string) $item['state_label'] ? (string) $item['state_label'] : $state;
-					$html .= ' <span class="wenpai-status-list__state is-' . esc_attr( $state ) . '">' . esc_html( $stext ) . '</span>';
+				$html .= '<div class="wenpai-status-list__row"><dt>' . esc_html( (string) $kv['label'] ) . '</dt><dd>' . $val_cell;
+				if ( '' !== $state || '' !== $stext ) {
+					$chip_cls = self::classes( array( 'wenpai-status-list__state', '' !== $state ? 'is-' . $state : '' ) );
+					$html    .= ' <span class="' . esc_attr( $chip_cls ) . '">' . esc_html( '' !== $stext ? $stext : $state ) . '</span>';
 				}
 				if ( isset( $item['desc'] ) && '' !== (string) $item['desc'] ) {
 					$html .= ' <span class="meta">' . esc_html( (string) $item['desc'] ) . '</span>';
+				}
+				if ( isset( $item['action_html'] ) && '' !== (string) $item['action_html'] ) {
+					$html .= ' <span class="wenpai-status-list__action">' . self::kses( (string) $item['action_html'], 'post' ) . '</span>';
 				}
 				$html .= '</dd></div>';
 			}
@@ -335,188 +392,6 @@ if ( ! trait_exists( 'Wenpai_Admin_UI_Widgets', false ) ) {
 				$html .= '<div class="wenpai-license__actions">' . $btns . '</div>';
 			}
 			return $html . '</div>';
-		}
-
-		/**
-		 * Register a wp-admin dashboard widget (0.8).
-		 *
-		 * Wraps wp_add_dashboard_widget() on wp_dashboard_setup. The product's
-		 * $callback prints the body; call dashboard_widget_html() inside it for
-		 * the .wenpai-dash card. Repeated calls with the same $id are ignored
-		 * (idempotent). Multisite: wp_dashboard_setup does not fire on the
-		 * network dashboard (wp_network_dashboard_setup); products needing a
-		 * network-admin widget hook that action themselves.
-		 *
-		 * @param string          $id       Widget id.
-		 * @param string          $title    Widget title.
-		 * @param callable        $callback Render callback.
-		 * @param callable|string $args     Passed as wp_add_dashboard_widget()'s
-		 *                                  fourth argument (control callback / args).
-		 */
-		public static function dashboard_widget( $id, $title, $callback, $args = array() ) {
-			$id = (string) $id;
-			if ( '' === $id ) {
-				self::doing_it_wrong( 'dashboard_widget needs an id.', 'Wenpai_Admin_UI::dashboard_widget' );
-				return;
-			}
-			if ( ! is_callable( $callback ) ) {
-				self::doing_it_wrong( 'dashboard_widget callback must be callable.', 'Wenpai_Admin_UI::dashboard_widget' );
-				return;
-			}
-			if ( isset( self::$dashboard_widgets[ $id ] ) ) {
-				return;
-			}
-			self::$dashboard_widgets[ $id ] = true;
-			add_action(
-				'wp_dashboard_setup',
-				function () use ( $id, $title, $callback, $args ) {
-					if ( function_exists( 'wp_add_dashboard_widget' ) ) {
-						wp_add_dashboard_widget( $id, $title, $callback, $args );
-					}
-				}
-			);
-		}
-
-		/**
-		 * Return dashboard widget body markup (.wenpai-dash card, 0.8).
-		 *
-		 * @param array $args {
-		 *     Helper arguments.
-		 *
-		 *     @type string $title     Card title (h3 in .wenpai-dash__head).
-		 *     @type string $desc      Description (.wenpai-dash__desc).
-		 *     @type string $desc_html Description HTML (kses post), wins over desc.
-		 *     @type array  $stats     array of array( 'num'|'value', 'label' ) →
-		 *                             .wenpai-dash__stats > .wenpai-dash__stat (.n + .label).
-		 *     @type string $body_html Body HTML (kses post).
-		 *     @type string $class     Extra classes on .wenpai-dash.
-		 *     @type array  $attrs     Extra attributes on .wenpai-dash.
-		 * }
-		 * @return string
-		 */
-		public static function dashboard_widget_html( $args = array() ) {
-			$args  = self::args( $args, 'Wenpai_Admin_UI::dashboard_widget' );
-			$title = isset( $args['title'] ) ? (string) $args['title'] : '';
-			$desc  = '';
-			if ( isset( $args['desc_html'] ) && '' !== (string) $args['desc_html'] ) {
-				$desc = '<p class="wenpai-dash__desc">' . self::kses( (string) $args['desc_html'], 'post' ) . '</p>';
-			} elseif ( isset( $args['desc'] ) && '' !== (string) $args['desc'] ) {
-				$desc = '<p class="wenpai-dash__desc">' . esc_html( (string) $args['desc'] ) . '</p>';
-			}
-			$html = '<div class="' . esc_attr( self::classes( array( 'wenpai-native', 'wenpai-dash', self::extra_class( $args ) ) ) ) . '"' . self::extra_attrs( $args ) . '>';
-			if ( '' !== $title || '' !== $desc ) {
-				$html .= '<div class="wenpai-dash__head">';
-				if ( '' !== $title ) {
-					$html .= '<h3 class="wenpai-dash__title">' . esc_html( $title ) . '</h3>';
-				}
-				$html .= $desc . '</div>';
-			}
-			$stats = isset( $args['stats'] ) && is_array( $args['stats'] ) ? $args['stats'] : array();
-			if ( array() !== $stats ) {
-				$html .= '<div class="wenpai-dash__stats">';
-				foreach ( $stats as $stat ) {
-					if ( ! is_array( $stat ) ) {
-						continue;
-					}
-					$kv    = self::item_kv( $stat, array( 'num', 'label' ) );
-					$num   = '' !== (string) $kv['num'] ? $kv['num'] : ( isset( $stat['value'] ) ? $stat['value'] : ( isset( $stat[0] ) ? $stat[0] : '' ) );
-					$lab   = '' !== (string) $kv['label'] ? $kv['label'] : ( isset( $stat['label'] ) ? $stat['label'] : ( isset( $stat[1] ) ? $stat[1] : '' ) );
-					$html .= '<div class="wenpai-dash__stat"><span class="n">' . esc_html( (string) $num ) . '</span><span class="label">' . esc_html( (string) $lab ) . '</span></div>';
-				}
-				$html .= '</div>';
-			}
-			if ( isset( $args['body_html'] ) ) {
-				$html .= self::kses( (string) $args['body_html'], 'post' );
-			}
-			return $html . '</div>';
-		}
-
-		/**
-		 * Echo a quick-edit fieldset for WP inline edit (0.8).
-		 *
-		 * @param array $args Arguments.
-		 */
-		public static function quick_edit_box( $args = array() ) {
-			self::emit( self::quick_edit_box_html( $args ) );
-		}
-
-		/**
-		 * Return quick-edit fieldset markup.
-		 *
-		 * Hook usage: add_action( 'quick_edit_custom_box', … ) prints this inside
-		 * the column div; WP core inlineEditPost shows/hides it. Populating the
-		 * controls on row open is the product's job.
-		 *
-		 * @param array $args {
-		 *     Helper arguments.
-		 *
-		 *     @type string $legend Fieldset legend (.inline-edit-heading).
-		 *     @type array  $fields array of array( 'name', 'label', 'control_html' ).
-		 *                           control_html is kses 'control' (form controls kept).
-		 *                           name lands on the row as data-name for product JS.
-		 * }
-		 * @return string
-		 */
-		public static function quick_edit_box_html( $args = array() ) {
-			$args   = self::args( $args, 'Wenpai_Admin_UI::quick_edit_box' );
-			$legend = isset( $args['legend'] ) ? (string) $args['legend'] : '';
-			$fields = isset( $args['fields'] ) && is_array( $args['fields'] ) ? $args['fields'] : array();
-			$html   = '<fieldset class="wenpai-native inline-edit-col-inline wenpai-qe"><legend class="inline-edit-heading">' . esc_html( $legend ) . '</legend>';
-			foreach ( $fields as $field ) {
-				if ( ! is_array( $field ) ) {
-					continue;
-				}
-				$kv    = self::item_kv( $field, array( 'name', 'label', 'control_html' ) );
-				$ctl   = isset( $field['control_html'] ) ? self::kses( (string) $field['control_html'], 'control' ) : '';
-				$html .= '<div class="wenpai-qe__row" data-name="' . esc_attr( (string) $kv['name'] ) . '"><label>' . esc_html( (string) $kv['label'] ) . '</label>' . $ctl . '</div>';
-			}
-			return $html . '</fieldset>';
-		}
-
-		/**
-		 * Echo plugins.php-style inline action links (0.8).
-		 *
-		 * @param array $items Items array; see action_links_html().
-		 */
-		public static function action_links( $items ) {
-			self::emit( self::action_links_html( $items ) );
-		}
-
-		/**
-		 * Return inline action links joined by ' | ' (plugins.php row convention).
-		 *
-		 * Items whose capability the current user lacks are skipped silently.
-		 *
-		 * @param array $items array of array( 'label', 'href', 'capability'?, 'current'? ).
-		 *                     capability empty → no check; current → aria-current="page".
-		 * @return string
-		 */
-		public static function action_links_html( $items ) {
-			if ( ! is_array( $items ) ) {
-				self::doing_it_wrong( 'action_links needs an items array.', 'Wenpai_Admin_UI::action_links' );
-				return '';
-			}
-			$links = array();
-			foreach ( $items as $item ) {
-				if ( ! is_array( $item ) ) {
-					continue;
-				}
-				$kv = self::item_kv( $item, array( 'label', 'href', 'capability', 'current' ) );
-				if ( '' !== (string) $kv['capability'] && function_exists( 'current_user_can' ) && ! current_user_can( (string) $kv['capability'] ) ) {
-					continue;
-				}
-				$href = (string) $kv['href'];
-				if ( '' === $href ) {
-					continue;
-				}
-				$link = '<a href="' . esc_url( $href ) . '"';
-				if ( ! empty( $kv['current'] ) ) {
-					$link .= ' aria-current="page"';
-				}
-				$link   .= '>' . esc_html( (string) $kv['label'] ) . '</a>';
-				$links[] = $link;
-			}
-			return implode( ' | ', $links );
 		}
 	}
 }

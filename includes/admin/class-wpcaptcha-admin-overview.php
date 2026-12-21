@@ -161,35 +161,40 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 		}
 
 		private static function render_ecosystem_card( WPCaptcha_Ecosystem $ecosystem ) {
-			$summary    = $ecosystem->get_status_summary();
-			$binding    = $summary['site_binding'];
-			$sibling    = $summary['sibling_plugin'];
-			$tier_map   = array( 'free' => '开源免费版', 'pro' => '专业版 (Pro)', 'agency' => '代理商版 (Agency)' );
-			$tier_key   = isset( $summary['entitlement']['tier'] ) ? (string) $summary['entitlement']['tier'] : 'free';
-			$tier_label = isset( $tier_map[ $tier_key ] ) ? $tier_map[ $tier_key ] : $tier_key;
+			$summary       = $ecosystem->get_status_summary();
+			$binding       = $summary['site_binding'];
+			$sibling       = $summary['sibling_plugin'];
+			$white_labeled = ! empty( $summary['white_labeled'] );
+			$tier_map      = array( 'free' => '开源免费版', 'pro' => '专业版 (Pro)', 'agency' => '代理商版 (Agency)' );
+			$tier_key      = isset( $summary['entitlement']['tier'] ) ? (string) $summary['entitlement']['tier'] : 'free';
+			$tier_label    = isset( $tier_map[ $tier_key ] ) ? $tier_map[ $tier_key ] : $tier_key;
 
 			Wenpai_Admin_UI::card_open();
-			Wenpai_Admin_UI::section_title( array( 'title' => '文派生态联动' ) );
-			Wenpai_Admin_UI::row( array(
-				'icon'  => 'plug',
-				'state' => ! empty( $binding['bound'] ) ? 'ok' : '',
-				'title' => 'wp-china-yes 站点绑定',
-				'desc'  => ! empty( $binding['bound'] ) ? '已共享 wenpai_site_binding 站点身份（Site ID: ' . ( '' !== $binding['site_id'] ? $binding['site_id'] : '已绑定' ) . '）。' : '未检测到 wp-china-yes 站点绑定，可独立运行核心验证功能。',
-				'pill'  => array( 'text' => ! empty( $binding['bound'] ) ? '已绑定' : '未绑定', 'state' => ! empty( $binding['bound'] ) ? 'ok' : 'mute' ),
-			) );
+			Wenpai_Admin_UI::section_title( array( 'title' => $white_labeled ? '运行授权与兼容检测' : '文派生态联动' ) );
+			if ( ! $white_labeled ) {
+				Wenpai_Admin_UI::row( array(
+					'icon'  => 'plug',
+					'state' => ! empty( $binding['bound'] ) ? 'ok' : '',
+					'title' => 'wp-china-yes 站点绑定',
+					'desc'  => ! empty( $binding['bound'] ) ? '已共享 wenpai_site_binding 站点身份（Site ID: ' . ( '' !== $binding['site_id'] ? $binding['site_id'] : '已绑定' ) . '）。' : '未检测到 wp-china-yes 站点绑定，可独立运行核心验证功能。',
+					'pill'  => array( 'text' => ! empty( $binding['bound'] ) ? '已绑定' : '未绑定', 'state' => ! empty( $binding['bound'] ) ? 'ok' : 'mute' ),
+				) );
+			}
 			Wenpai_Admin_UI::row( array(
 				'icon'        => 'link',
 				'state'       => 'ok',
-				'title'       => 'license.wenpai.net 授权级别',
-				'desc'        => 'https://license.wenpai.net · 当前级别：' . $tier_label . '（离线安全，永不阻断核心验证）。',
-				'desc_is_url' => true,
+				'title'       => $white_labeled ? '当前授权级别' : 'license.wenpai.net 授权级别',
+				'desc'        => $white_labeled
+					? '当前级别：' . $tier_label . '（离线安全，永不阻断核心验证）。'
+					: 'https://license.wenpai.net · 当前级别：' . $tier_label . '（离线安全，永不阻断核心验证）。',
+				'desc_is_url' => ! $white_labeled,
 				'pill'        => array( 'text' => $tier_label, 'state' => 'ok' ),
 			) );
 			Wenpai_Admin_UI::row( array(
 				'icon'  => 'shield-check',
 				'state' => ! empty( $sibling['active'] ) ? 'warn' : 'ok',
 				'title' => 'wordyeah-captcha 同源插件检测',
-				'desc'  => ! empty( $sibling['active'] ) ? '检测到已启用独立 wordyeah-captcha 插件，文派验证码当前以无冲突共存模式运行。' : '未检测到冲突插件，由文派验证码统一接管核验路由。',
+				'desc'  => ! empty( $sibling['active'] ) ? '检测到已启用独立 wordyeah-captcha 插件，当前以无冲突共存模式运行。' : '未检测到冲突插件，由当前插件统一接管核验路由。',
 				'pill'  => array( 'text' => ! empty( $sibling['active'] ) ? '兼容共存' : '无冲突', 'state' => ! empty( $sibling['active'] ) ? 'warn' : 'ok' ),
 			) );
 			Wenpai_Admin_UI::card_close();
