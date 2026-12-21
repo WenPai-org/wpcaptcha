@@ -1,8 +1,8 @@
 <?php
 /**
- * Plugin Name: 文派验证码 (WPCaptcha)
+ * Plugin Name: 文派验证码
  * Plugin URI: https://wpcy.com/captcha
- * Description: 文派生态多重验证码聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及 3 秒熔断 Fail-Open L1 防锁死保护。
+ * Description: 文派验证码（WPCaptcha）：多源人机验证聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及熔断防锁死保护。
  * Version: 1.0.1
  * Requires at least: 6.2
  * Requires PHP: 7.4
