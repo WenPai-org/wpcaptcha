@@ -270,6 +270,10 @@ $owned_files = array(
 	$root . '/uninstall.php',
 	$root . '/languages/wpcaptcha.pot',
 	$root . '/scripts/build-release-zip.sh',
+	$root . '/scripts/build-candidate.py',
+	$root . '/scripts/public-docs-gate.py',
+	$root . '/scripts/plugin-check.sh',
+	$root . '/.forgejo/workflows/wenpai-admin-ui.yml',
 );
 $banned_words = array(
 	"\xe2\x80\x94",
@@ -407,6 +411,61 @@ try {
 	wpc_assert( ! $has_bak, 'Release zip excludes *.bak' );
 } finally {
 	wpc_rrmdir( $tmp_out );
+}
+
+// -----------------------------------------------------------------------------
+// 7. Wave A1 Forgejo CI, public-docs-gate, build-candidate.py & plugin-check.sh.
+// -----------------------------------------------------------------------------
+$ci_workflow = $root . '/.forgejo/workflows/wenpai-admin-ui.yml';
+$ci_src      = is_file( $ci_workflow ) ? (string) file_get_contents( $ci_workflow ) : '';
+wpc_assert( is_file( $ci_workflow ), '.forgejo/workflows/wenpai-admin-ui.yml exists' );
+wpc_assert( false !== strpos( $ci_src, 'runs-on: linux-arm64' ), 'Forgejo CI targets linux-arm64' );
+wpc_assert( false !== strpos( $ci_src, 'uses: actions/checkout@v4' ), 'Forgejo CI uses actions/checkout@v4' );
+wpc_assert( false !== strpos( $ci_src, 'wenpai-admin-lint.py' ), 'Forgejo CI runs wenpai-admin-lint.py' );
+wpc_assert( false !== strpos( $ci_src, 'php tests/run-tests.php' ), 'Forgejo CI runs php tests/run-tests.php' );
+wpc_assert( false !== strpos( $ci_src, 'public-docs-gate.py' ), 'Forgejo CI runs public-docs-gate.py' );
+
+$docs_out  = array();
+$docs_code = 0;
+exec( 'python3 ' . escapeshellarg( $root . '/scripts/public-docs-gate.py' ) . ' --cwd ' . escapeshellarg( $root ) . ' --json 2>&1', $docs_out, $docs_code );
+wpc_assert( 0 === $docs_code, 'scripts/public-docs-gate.py exits 0' );
+
+$cand_out  = array();
+$cand_code = 0;
+exec( 'python3 ' . escapeshellarg( $root . '/scripts/build-candidate.py' ) . ' --check 2>&1', $cand_out, $cand_code );
+wpc_assert( 0 === $cand_code, 'scripts/build-candidate.py --check exits 0' );
+
+$pcp_script = $root . '/scripts/plugin-check.sh';
+$pcp_src    = is_file( $pcp_script ) ? (string) file_get_contents( $pcp_script ) : '';
+wpc_assert( is_file( $pcp_script ) && is_executable( $pcp_script ), 'scripts/plugin-check.sh exists and is executable' );
+wpc_assert(
+	false !== strpos( $pcp_src, 'IGNORE_CODES="plugin_updater_detected,trademarked_term"' ),
+	'scripts/plugin-check.sh ignores only plugin_updater_detected,trademarked_term'
+);
+
+$tmp_cand = rtrim( sys_get_temp_dir(), '/' ) . '/wpcaptcha-cand-test-' . uniqid( '', true );
+mkdir( $tmp_cand, 0755, true );
+try {
+	$cand_zip  = $tmp_cand . '/wpcaptcha-1.0.1-candidate.zip';
+	$build_out = array();
+	$build_rc  = 0;
+	exec(
+		'python3 ' . escapeshellarg( $root . '/scripts/build-candidate.py' ) . ' --output ' . escapeshellarg( $cand_zip ) . ' 2>&1',
+		$build_out,
+		$build_rc
+	);
+	wpc_assert( 0 === $build_rc && is_file( $cand_zip ), 'scripts/build-candidate.py writes candidate zip' );
+
+	$unpack_out = array();
+	$unpack_rc  = 0;
+	exec(
+		'bash ' . escapeshellarg( $pcp_script ) . ' --unpack-only --zip ' . escapeshellarg( $cand_zip ) . ' 2>&1',
+		$unpack_out,
+		$unpack_rc
+	);
+	wpc_assert( 0 === $unpack_rc, 'scripts/plugin-check.sh --unpack-only audits unpacked candidate zip cleanly' );
+} finally {
+	wpc_rrmdir( $tmp_cand );
 }
 
 echo "\nSummary: {$GLOBALS['wpc_test_passed']} passed, {$GLOBALS['wpc_test_failed']} failed.\n";
