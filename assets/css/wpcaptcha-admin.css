@@ -1,0 +1,30 @@
+/**
+ * WPCaptcha Tier-A Admin Styles.
+ * Strictly consumes --wenpai-* design tokens; zero raw colors, zero off-scale px, font-weight 400.
+ */
+
+.wenpai-app .wpcaptcha-row--input .r {
+	flex: 0 1 var(--wenpai-size-control-max);
+	inline-size: var(--wenpai-size-control-max);
+	max-inline-size: 100%;
+	min-inline-size: 0;
+}
+
+.wenpai-app .wpcaptcha-row--input .r .wpcaptcha-input--wide,
+.wenpai-app .wpcaptcha-row--input .r .wenpai-field__secret {
+	inline-size: 100%;
+	max-inline-size: var(--wenpai-size-control-max);
+}
+
+.wenpai-app .wenpai-tool-card--reset > .wenpai-status + form {
+	margin-block-start: var(--wenpai-space-4);
+	padding-block-start: var(--wenpai-space-4);
+	border-block-start: 1px solid var(--wenpai-line-soft);
+}
+
+@media (max-width: 782px) {
+	.wenpai-app .wpcaptcha-row--input .r {
+		flex: 1 1 100%;
+		inline-size: 100%;
+	}
+}

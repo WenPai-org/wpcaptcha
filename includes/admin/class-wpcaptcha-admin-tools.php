@@ -95,6 +95,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 				'sub'   => '清理服务端熔断计数，立即恢复主节点路由。',
 				'icon'  => 'refresh',
 				'state' => $any_open ? 'bad' : 'ok',
+				'class' => 'wenpai-tool-card wenpai-tool-card--reset',
 			) );
 			Wenpai_Admin_UI::status_list( array( 'items' => $cb_items ) );
 
@@ -111,7 +112,6 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 				'note'    => '复位不会影响已保存的密钥与表单防护开关。',
 			) );
 			Wenpai_Admin_UI::card_foot( array(
-				'start'   => true,
 				'actions' => array(
 					array(
 						'label'      => '重置熔断器',

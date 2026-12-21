@@ -129,13 +129,23 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 		}
 
 		public function enqueue_assets( $hook_suffix = '' ) {
-			if ( $this->is_plugin_admin_screen( $hook_suffix ) && class_exists( 'Wenpai_Admin_Loader', false ) ) {
+			if ( ! $this->is_plugin_admin_screen( $hook_suffix ) ) {
+				return;
+			}
+			$style_deps = array();
+			if ( class_exists( 'Wenpai_Admin_Loader', false ) ) {
 				Wenpai_Admin_Loader::enqueue(
 					array(
 						'full' => true,
 						'body' => 'wpcaptcha-admin',
 					)
 				);
+				$style_deps[] = Wenpai_Admin_Loader::STYLE_HANDLE;
+			}
+			if ( function_exists( 'wp_register_style' ) && function_exists( 'wp_enqueue_style' ) && defined( 'WPCAPTCHA_URL' ) ) {
+				$ver = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.1';
+				wp_register_style( 'wpcaptcha-admin', WPCAPTCHA_URL . 'assets/css/wpcaptcha-admin.css', $style_deps, $ver );
+				wp_enqueue_style( 'wpcaptcha-admin' );
 			}
 		}
 

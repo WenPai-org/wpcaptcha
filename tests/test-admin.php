@@ -489,6 +489,13 @@ assert_true( false !== strpos( $html_help, '文派叶子' ), 'A15.2 Help tab aff
 assert_true( false !== strpos( $html_help, '文派评论' ), 'A15.3 Help tab affiliated_plugins includes wpcomments' );
 assert_true( false === strpos( $html_help, '文派别名' ) && false === strpos( $html_help, '笔笙编辑器' ), 'A15.4 Help tab affiliated_plugins excludes unrelated WenPai plugins' );
 assert_true( false === strpos( $html_help, $diag_wy_site ) && false === strpos( $html_help, $diag_wy_secret ), 'A15.5 Help tab diagnostics never exposes site key or secret key' );
+assert_true( false === strpos( $html_help, 'class="wenpai-help__step">' ), 'A15.6 Help tab renders clean dotless disclosure steps with zero legacy numbered blue circles' );
+
+$html_engines = render_tab( $admin, 'engines' );
+assert_true( false !== strpos( $html_engines, 'wpcaptcha-row--input' ) && false !== strpos( $html_engines, 'wpcaptcha-input--wide' ), 'A15.7 Engines tab applies wide input row classes so endpoint URLs are not truncated' );
+
+$html_tools_ui = render_tab( $admin, 'tools' );
+assert_true( false !== strpos( $html_tools_ui, 'wenpai-tool-card--reset' ) && false === strpos( $html_tools_ui, 'card-foot start"><button type="submit" class="btn btn-danger"' ), 'A15.8 Tools tab renders circuit reset card with standard kit danger confirm-gate layout' );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

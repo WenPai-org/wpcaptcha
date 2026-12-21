@@ -127,11 +127,12 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 		private static function build_input_row( $type, $name, $title, $desc, $value, $placeholder ) {
 			$fid = 'wpcaptcha-' . $name;
 			return Wenpai_Admin_UI::row_html( array(
+				'class'        => 'wpcaptcha-row--input',
 				'title'        => $title,
 				'title_id'     => $fid . '-t',
 				'desc'         => $desc,
 				'desc_id'      => $fid . '-d',
-				'control_html' => '<input type="' . esc_attr( $type ) . '" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" aria-labelledby="' . esc_attr( $fid . '-t' ) . '" aria-describedby="' . esc_attr( $fid . '-d' ) . '">',
+				'control_html' => '<input type="' . esc_attr( $type ) . '" class="wpcaptcha-input--wide" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" aria-labelledby="' . esc_attr( $fid . '-t' ) . '" aria-describedby="' . esc_attr( $fid . '-d' ) . '">',
 			) );
 		}
 
@@ -141,6 +142,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			$input       = '<input type="password" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="new-password" spellcheck="false" aria-labelledby="' . esc_attr( $fid . '-t' ) . '" aria-describedby="' . esc_attr( $fid . '-d' ) . '">';
 			$reveal      = '<button type="button" class="btn btn-ghost wenpai-field__reveal" data-wenpai-reveal aria-pressed="false" aria-controls="' . esc_attr( $fid ) . '" data-wenpai-reveal-show="显示" data-wenpai-reveal-hide="隐藏">显示</button>';
 			return Wenpai_Admin_UI::row_html( array(
+				'class'        => 'wpcaptcha-row--input',
 				'title'        => $title,
 				'title_id'     => $fid . '-t',
 				'desc'         => $desc,

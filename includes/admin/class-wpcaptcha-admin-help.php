@@ -63,12 +63,11 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 
 			$groups = array(
 				array(
-					'title'    => '快速开始',
-					'desc'     => '首次接入按以下顺序完成基础配置。',
-					'icon'     => 'flash',
-					'numbered' => true,
-					'open'     => true,
-					'steps'    => array(
+					'title' => '快速开始',
+					'desc'  => '首次接入按以下顺序完成基础配置。',
+					'icon'  => 'flash',
+					'open'  => true,
+					'steps' => array(
 						array(
 							'title' => '选择主验证引擎并填写密钥',
 							'body'  => '前往「引擎与灾备」填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
