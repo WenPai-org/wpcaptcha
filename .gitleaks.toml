@@ -1,0 +1,15 @@
+title = "wpcaptcha gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+  [[rules.allowlists]]
+  description = "Synthetic dummy PoW/RFC9421 keys in offline unit tests only"
+  paths = [
+    '''^tests/test-redteam\.php$''',
+    '''^tests/run-tests\.php$''',
+    '''^tests/test-agent-cli\.php$''',
+  ]
