@@ -13,7 +13,7 @@ jobs:
     runs-on: linux-arm64
     env:
       WENPAI_KIT_DIR: lib/wenpai-admin-ui
-      WENPAI_KIT_VERSION: '0.16.1'
+      WENPAI_KIT_VERSION: '0.16.2'
       WENPAI_STRICT_COLORS: '1'
       WENPAI_STRICT_SPACING: '1'
       WENPAI_RUN_PHPCS: '0'
