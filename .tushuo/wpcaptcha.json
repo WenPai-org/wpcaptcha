@@ -1,0 +1,172 @@
+{
+  "name": "wpcaptcha",
+  "title": "文派验证码（WPCaptcha）快速上手与灾备防护教程",
+  "plugin": "wpcaptcha",
+  "preset": "tutorial",
+  "wpAdminPath": "options-general.php?page=wpcaptcha&tab=overview",
+  "readyWait": 800,
+  "setup": [
+    {
+      "waitFor": ".wenpai-app",
+      "timeout": 10000
+    }
+  ],
+  "shots": [
+    {
+      "name": "overview",
+      "title": "查看验证码引擎运行状态与近 7 日核验统计",
+      "caption": "进入文派验证码概览页，可直观确认主引擎运行状态、主备双活节点、熔断防锁死策略与近 7 日核验吞吐。",
+      "do": [
+        {
+          "waitFor": "#wpcaptcha-overview-metrics",
+          "timeout": 10000
+        }
+      ],
+      "marks": [
+        {
+          "n": 1,
+          "sel": "#wpcaptcha-overview-status",
+          "label": "确认主验证引擎、双活节点与熔断器状态"
+        },
+        {
+          "n": 2,
+          "sel": "#wpcaptcha-overview-metrics",
+          "label": "查看近 7 日核验通过、拦截与自动兜底统计"
+        },
+        {
+          "n": 3,
+          "sel": "#wpcaptcha-overview-ecosystem",
+          "label": "查看文派生态绑定与同源插件无冲突共存状态"
+        }
+      ]
+    },
+    {
+      "name": "engines-and-failover",
+      "title": "配置主验证引擎、超时自动兜底与熔断策略",
+      "caption": "切换至引擎与灾备页签，默认启用国内直连的无言验证，也可按需组合 Turnstile 或 reCAPTCHA.net 并开启 3.5 秒超时兜底。",
+      "do": [
+        {
+          "click": "a[href*=\"tab=engines\"]"
+        },
+        {
+          "waitFor": "#wpcaptcha-engines-form",
+          "timeout": 10000
+        },
+        {
+          "wait": 300
+        }
+      ],
+      "marks": [
+        {
+          "n": 1,
+          "sel": "#wpcaptcha-wordyeah_site_key",
+          "label": "填写无言验证站点公钥与服务端密钥"
+        },
+        {
+          "n": 2,
+          "sel": "#wpcaptcha-client_fallback",
+          "label": "开启客户端 3.5 秒超时自动兜底至无言验证"
+        },
+        {
+          "n": 3,
+          "sel": "#wpcaptcha-fail_open_l1",
+          "label": "开启 L1 应急放行，防止上游抖动误锁正常登录与结账"
+        }
+      ],
+      "masks": [
+        {
+          "sel": "#wpcaptcha-wordyeah_site_key",
+          "style": "blur"
+        },
+        {
+          "sel": "#wpcaptcha-wordyeah_secret_key",
+          "style": "blur"
+        },
+        {
+          "sel": "#wpcaptcha-turnstile_site_key",
+          "style": "blur"
+        },
+        {
+          "sel": "#wpcaptcha-turnstile_secret_key",
+          "style": "blur"
+        },
+        {
+          "sel": "#wpcaptcha-recaptcha_site_key",
+          "style": "blur"
+        },
+        {
+          "sel": "#wpcaptcha-recaptcha_secret_key",
+          "style": "blur"
+        }
+      ]
+    },
+    {
+      "name": "form-protection",
+      "title": "按需开启登录、评论与电商表单防护",
+      "caption": "切换至表单防护页签，一键开启 WordPress 核心入口以及 WooCommerce、Contact Form 7、WPForms 等第三方表单。",
+      "do": [
+        {
+          "click": "a[href*=\"tab=forms\"]"
+        },
+        {
+          "waitFor": "#wpcaptcha-forms-form",
+          "timeout": 10000
+        },
+        {
+          "wait": 300
+        }
+      ],
+      "marks": [
+        {
+          "n": 1,
+          "sel": "#wpcaptcha-form-login",
+          "label": "开启后台与前台登录入口防撞库保护"
+        },
+        {
+          "n": 2,
+          "sel": "#wpcaptcha-form-comment",
+          "label": "对未登录访客评论启用无感验证（管理员免检）"
+        },
+        {
+          "n": 3,
+          "sel": "#wpcaptcha-form-woocommerce",
+          "label": "覆盖 WooCommerce 账户与结账下单表单"
+        }
+      ]
+    },
+    {
+      "name": "help-and-privacy",
+      "title": "匿名统计开关与文派官方文档支持",
+      "caption": "在帮助与支持页签中，匿名使用情况统计默认关闭且绝不采集任何密钥或访客信息；所有文档统一指向文派文档中心。",
+      "do": [
+        {
+          "click": "a[href*=\"tab=help\"]"
+        },
+        {
+          "waitFor": "[data-wenpai-telemetry-card=\"1\"]",
+          "timeout": 10000
+        },
+        {
+          "wait": 300
+        }
+      ],
+      "marks": [
+        {
+          "n": 1,
+          "sel": "[data-wenpai-telemetry-card=\"1\"]",
+          "label": "按需开启或保持关闭匿名统计（默认关闭、零密钥与个人数据）"
+        },
+        {
+          "n": 2,
+          "sel": "#wpcaptcha-affiliated-synergy",
+          "label": "查看与文派叶子及文派评论的生态协同状态"
+        },
+        {
+          "n": 3,
+          "sel": ".wenpai-footer a[href*=\"wpcy.com\"], footer a[href*=\"wpcy.com\"]",
+          "label": "打开文派官方文档与社区支持"
+        }
+      ]
+    }
+  ]
+}

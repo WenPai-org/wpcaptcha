@@ -21,6 +21,9 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 
 			Wenpai_Admin_Shell::page_head( '概览', '查看当前人机核验状态、双节点健康、近 7 日核验摘要与文派生态联动。' );
 			echo '<div class="wenpai-stack">';
+			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
+				WPCaptcha_Multisite_UI::render_scope_banner( false );
+			}
 
 			if ( ! empty( $open_circuits ) ) {
 				self::render_circuit_open_section( $admin, $open_circuits, $settings, $engine_manager );
@@ -104,7 +107,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			$primary_host = self::extract_host( (string) $settings['wordyeah_verify_endpoint'], 'captcha.wenpai.net' );
 			$backup_host  = self::extract_host( (string) $settings['wordyeah_fallback_verify_endpoint'], 'captcha.wuyan.org' );
 
-			Wenpai_Admin_UI::card_open();
+			Wenpai_Admin_UI::card_open( array( 'attrs' => array( 'id' => 'wpcaptcha-overview-status' ) ) );
 			Wenpai_Admin_UI::section_title( array( 'title' => '运行状态' ) );
 			Wenpai_Admin_UI::row( array(
 				'icon_html' => WPCaptcha_Admin::brand_mark_svg(),
@@ -147,7 +150,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 					$totals[ $k ] += isset( $stats[ $k ] ) ? (int) $stats[ $k ] : 0;
 				}
 			}
-			Wenpai_Admin_UI::card_open();
+			Wenpai_Admin_UI::card_open( array( 'attrs' => array( 'id' => 'wpcaptcha-overview-metrics' ) ) );
 			Wenpai_Admin_UI::section_title( array( 'title' => '近 7 日核验摘要' ) );
 			Wenpai_Admin_UI::statbar( array(
 				'items' => array(
@@ -169,7 +172,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			$tier_key      = isset( $summary['entitlement']['tier'] ) ? (string) $summary['entitlement']['tier'] : 'free';
 			$tier_label    = isset( $tier_map[ $tier_key ] ) ? $tier_map[ $tier_key ] : $tier_key;
 
-			Wenpai_Admin_UI::card_open();
+			Wenpai_Admin_UI::card_open( array( 'attrs' => array( 'id' => 'wpcaptcha-overview-ecosystem' ) ) );
 			Wenpai_Admin_UI::section_title( array( 'title' => $white_labeled ? '运行授权与兼容检测' : '文派生态联动' ) );
 			if ( ! $white_labeled ) {
 				Wenpai_Admin_UI::row( array(

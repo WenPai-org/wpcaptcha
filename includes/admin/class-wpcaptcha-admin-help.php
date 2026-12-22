@@ -56,7 +56,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 			$cli_html = Wenpai_Admin_UI::code_block_html(
 				array(
 					'lang' => 'bash',
-					'code' => "wp wpcaptcha status\nwp wpcaptcha doctor\nwp wpcaptcha reset-circuit",
+					'code' => "wp wpcaptcha status\nwp wpcaptcha doctor\nwp wpcaptcha reset-circuit\nwp wpcaptcha demo status",
 					'copy' => true,
 				)
 			) . '<p>所有命令行与状态摘要均自动脱敏，不会输出服务端密钥明文。</p>';
@@ -153,7 +153,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'slug'        => WPCaptcha_Admin::PAGE_SLUG,
 					'whitelabel'  => $whitelabel,
 					'wrap'        => false,
-					'quick_links' => $quick_links,
+					'quick_links'      => $quick_links,
+					'telemetry_opt_in' => class_exists( 'WPCaptcha_Telemetry', false ) ? WPCaptcha_Telemetry::help_page_config( $display ) : array(),
 					'faq_title'   => '使用指南与常见问题',
 					'groups'      => $groups,
 					'links'       => $links,
@@ -165,6 +166,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 				Wenpai_Admin_UI::affiliated_plugins(
 					array(
 						'current_slug'    => WPCaptcha_Admin::PAGE_SLUG,
+						'attrs'           => array( 'id' => 'wpcaptcha-affiliated-synergy' ),
 						'only'            => array( 'wp-china-yes', 'wpcomments' ),
 						'synergies'       => array(
 							'wp-china-yes' => '提供文派菜单收纳与品牌白标继承，并在服务页与诊断页统一汇总验证码运行状态。',

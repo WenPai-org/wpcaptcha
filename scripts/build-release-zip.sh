@@ -103,7 +103,7 @@ done
 find "${STAGE_DIR}" -name ".DS_Store" -delete
 find "${STAGE_DIR}" -name "*.bak" -delete
 find "${STAGE_DIR}" -name "phpcs.xml.dist" -delete
-rm -rf "${STAGE_DIR}/.git" "${STAGE_DIR}/tests" "${STAGE_DIR}/scripts" "${STAGE_DIR}/dist" "${STAGE_DIR}/lib/wenpai-admin-ui/scripts"
+rm -rf "${STAGE_DIR}/.git" "${STAGE_DIR}/.tushuo" "${STAGE_DIR}/tests" "${STAGE_DIR}/scripts" "${STAGE_DIR}/dist" "${STAGE_DIR}/lib/wenpai-admin-ui/scripts"
 
 # Normalize timestamps for deterministic zip output.
 find "${STAGE_DIR}" -exec touch -t 202601010000 {} +
