@@ -212,7 +212,7 @@ $readme_src  = file_exists( $readme_file ) ? (string) file_get_contents( $readme
 
 wpc_assert( false !== strpos( $readme_src, 'Stable tag: 1.0.1' ), 'readme.txt has Stable tag 1.0.1' );
 wpc_assert( false !== strpos( $readme_src, 'Requires at least: 6.2' ), 'readme.txt has Requires at least 6.2' );
-wpc_assert( false !== strpos( $readme_src, 'Tested up to: 6.8' ), 'readme.txt has Tested up to 6.8' );
+wpc_assert( false !== strpos( $readme_src, 'Tested up to: 7.2' ), 'readme.txt has Tested up to 7.2' );
 wpc_assert( false !== strpos( $readme_src, 'Requires PHP: 7.4' ), 'readme.txt has Requires PHP 7.4' );
 wpc_assert( false !== strpos( $readme_src, 'License: GPLv2 or later' ), 'readme.txt has License GPLv2 or later' );
 $main_php_src = file_exists( $root . '/wpcaptcha.php' ) ? (string) file_get_contents( $root . '/wpcaptcha.php' ) : '';

@@ -24,7 +24,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 		const DEFAULT_PLUGIN_NAME  = 'WPCaptcha';
 		const DEFAULT_SUBTITLE     = '登录、评论与表单多重验证码聚合防护';
 		const DEFAULT_HOMEPAGE_URL = 'https://wpcy.com/captcha';
-		const DEFAULT_DOCS_URL     = 'https://wenpai.org/docs/wpcaptcha';
+		const DEFAULT_DOCS_URL     = 'https://wpcy.com/captcha';
 		const DEFAULT_FEEDBACK_URL = 'https://meta.cyberforums.com/new-topic?category_id=2&tags=wpcaptcha';
 
 		/** @var WPCaptcha_Options|null */
