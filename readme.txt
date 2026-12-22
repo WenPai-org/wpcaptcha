@@ -4,7 +4,7 @@ Tags: captcha, anti-spam, wordyeah, turnstile, recaptcha
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -33,7 +33,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 == Installation ==
 
-1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.1.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
+1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.2.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
 2. 进入「文派验证码」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
 3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
 4. 在「诊断与日志」标签页点击「立即探测节点」，确认主备节点连通性正常。
@@ -60,6 +60,12 @@ WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在�
 * `wp wpcaptcha reset-circuit`
 
 == Changelog ==
+
+= 1.0.2 =
+* Upgraded bundled dual-kernel `wenpai-admin-ui` (v0.16.1) and `wenpai-plugin-core` (v0.1.0), aligned pure-Chinese plugin header (`文派验证码`), and wired `WPCaptcha_Updater` (`UpdaterClient`) and `WPCaptcha_Eco_Guard` (`EcoServiceGuard`).
+* Registered the `wenpai` category for WordPress 6.9+ Core Abilities API compatibility.
+* Refined admin console engine URL inputs, circuit breaker reset controls, and help links.
+* Added whitelist candidate packaging gates and refreshed `languages/wpcaptcha.pot` for v1.0.2.
 
 = 1.0.1 =
 * Security: Removed `?wc-api=1` universal query bypass and unverified WooCommerce POST parameter bypasses; added internal per-request verified-flow guard.

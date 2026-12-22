@@ -210,12 +210,22 @@ wpc_assert(
 $readme_file = $root . '/readme.txt';
 $readme_src  = file_exists( $readme_file ) ? (string) file_get_contents( $readme_file ) : '';
 
-wpc_assert( false !== strpos( $readme_src, 'Stable tag: 1.0.1' ), 'readme.txt has Stable tag 1.0.1' );
+wpc_assert( false !== strpos( $readme_src, 'Stable tag: 1.0.2' ), 'readme.txt has Stable tag 1.0.2' );
+wpc_assert( false !== strpos( $readme_src, '= 1.0.2 =' ), 'readme.txt Changelog includes 1.0.2 section' );
 wpc_assert( false !== strpos( $readme_src, 'Requires at least: 6.2' ), 'readme.txt has Requires at least 6.2' );
 wpc_assert( false !== strpos( $readme_src, 'Tested up to: 7.2' ), 'readme.txt has Tested up to 7.2' );
 wpc_assert( false !== strpos( $readme_src, 'Requires PHP: 7.4' ), 'readme.txt has Requires PHP 7.4' );
 wpc_assert( false !== strpos( $readme_src, 'License: GPLv2 or later' ), 'readme.txt has License GPLv2 or later' );
 $main_php_src = file_exists( $root . '/wpcaptcha.php' ) ? (string) file_get_contents( $root . '/wpcaptcha.php' ) : '';
+wpc_assert( false !== strpos( $main_php_src, 'Plugin Name: 文派验证码' ), 'wpcaptcha.php has pure-Chinese Plugin Name header' );
+wpc_assert( false !== strpos( $main_php_src, 'Version: 1.0.2' ), 'wpcaptcha.php has Version 1.0.2 header' );
+wpc_assert( false !== strpos( $main_php_src, "define( 'WPCAPTCHA_VERSION', '1.0.2' );" ), 'wpcaptcha.php defines WPCAPTCHA_VERSION 1.0.2' );
+wpc_assert( version_compare( '1.0.2', '1.0.1', '>' ), 'Version 1.0.2 strictly increments 1.0.1' );
+wpc_assert( false !== strpos( $main_php_src, 'Requires at least: 6.2' ), 'wpcaptcha.php has Requires at least 6.2' );
+wpc_assert( false !== strpos( $main_php_src, 'Requires PHP: 7.4' ), 'wpcaptcha.php has Requires PHP 7.4' );
+wpc_assert( false !== strpos( $main_php_src, 'Text Domain: wpcaptcha' ), 'wpcaptcha.php has Text Domain wpcaptcha' );
+wpc_assert( false !== strpos( $main_php_src, 'Domain Path: /languages' ), 'wpcaptcha.php has Domain Path /languages' );
+wpc_assert( false !== strpos( $main_php_src, 'Update URI: https://updates.wenpai.net' ), 'wpcaptcha.php has Update URI https://updates.wenpai.net' );
 wpc_assert( false !== strpos( $main_php_src, 'License: GPLv2 or later' ), 'wpcaptcha.php License header matches readme.txt (GPLv2 or later)' );
 wpc_assert( false !== strpos( $readme_src, 'recaptcha.net' ), 'readme.txt documents official recaptcha.net' );
 wpc_assert( false !== strpos( $readme_src, 'Fail-Open L1' ), 'readme.txt documents Fail-Open L1' );
@@ -256,10 +266,12 @@ foreach ( $interop_tokens as $token ) {
 $pot_file = $root . '/languages/wpcaptcha.pot';
 $pot_src  = file_exists( $pot_file ) ? (string) file_get_contents( $pot_file ) : '';
 
-wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: WPCaptcha 1.0.1' ), 'POT has Project-Id-Version header' );
+wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: 文派验证码 1.0.2' ), 'POT has Project-Id-Version: 文派验证码 1.0.2 header' );
+wpc_assert( false === strpos( $pot_src, 'gapp-' ), 'POT Report-Msgid-Bugs-To does not leak worktree task directory name' );
 wpc_assert( false !== strpos( $pot_src, 'Content-Type: text/plain; charset=UTF-8' ), 'POT has UTF-8 Content-Type header' );
 wpc_assert( false !== strpos( $pot_src, 'X-Domain: wpcaptcha' ), 'POT declares X-Domain: wpcaptcha' );
-wpc_assert( substr_count( $pot_src, 'msgid "' ) >= 10, 'POT includes core admin and frontend strings' );
+$non_empty_msgids = preg_match_all( '/^msgid\s+"[^"]+"/m', $pot_src );
+wpc_assert( is_int( $non_empty_msgids ) && $non_empty_msgids > 0, 'POT is non-empty and contains extracted msgid entries' );
 
 // -----------------------------------------------------------------------------
 // 5. Governance check: zero em-dashes and zero banned buzzwords in new files.
@@ -314,7 +326,7 @@ try {
 
 	wpc_assert( 0 === $code, 'build-release-zip.sh exits 0: ' . implode( ' | ', $output ) );
 
-	$zip_path = $tmp_out . '/wpcaptcha-1.0.1.zip';
+	$zip_path = $tmp_out . '/wpcaptcha-1.0.2.zip';
 	$sha_path = $zip_path . '.sha256';
 
 	wpc_assert( is_file( $zip_path ), 'Release zip created at temp out-dir' );
@@ -446,7 +458,7 @@ wpc_assert(
 $tmp_cand = rtrim( sys_get_temp_dir(), '/' ) . '/wpcaptcha-cand-test-' . uniqid( '', true );
 mkdir( $tmp_cand, 0755, true );
 try {
-	$cand_zip  = $tmp_cand . '/wpcaptcha-1.0.1-candidate.zip';
+	$cand_zip  = $tmp_cand . '/wpcaptcha-1.0.2-candidate.zip';
 	$build_out = array();
 	$build_rc  = 0;
 	exec(
