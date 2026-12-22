@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "slug": "wpcaptcha",
+  "name_zh": "文派验证",
+  "name_en": "WPCaptcha",
+  "tagline_zh": "面向 WordPress 的多源人机验证聚合盾，内置原生无言验证，支持 Turnstile 与 reCAPTCHA.net 自动兜底及熔断防锁死保护。",
+  "tier": "A",
+  "brand_style": "wenpai",
+  "channel": "wenpai",
+  "multisite_profile": "M1",
+  "lifecycle": "active",
+  "version": "1.0.2",
+  "requires_wp": "6.2",
+  "tested_wp": "7.2",
+  "requires_php": "7.4",
+  "urls": {
+    "home": "https://wpcy.com/captcha",
+    "docs": "https://wpcy.com/document",
+    "support": "https://meta.cyberforums.com/new-topic?category_id=2&tags=wpcaptcha"
+  },
+  "affiliated_plugins": [
+    "wp-china-yes",
+    "wpmind",
+    "wpbridge"
+  ],
+  "include_paths": [
+    "wpcaptcha.php",
+    "uninstall.php",
+    "readme.txt",
+    "LICENSE",
+    "PLUGIN-INTEROP.md",
+    "assets",
+    "includes",
+    "languages",
+    "lib"
+  ]
+}
