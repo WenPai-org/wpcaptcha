@@ -1,5 +1,4 @@
 # 文派验证码（WPCaptcha）Forgejo CI 工程与套件门禁
-# 参考 wenpai-admin-ui/templates/ci/forgejo-plugin-check.yml，只依赖 runner 主机自带的 php / python3。
 name: wenpai-admin-ui 门禁
 
 on:
@@ -10,122 +9,12 @@ on:
 
 jobs:
   wenpai-admin-ui:
-    runs-on: linux-arm64
-    env:
-      WENPAI_KIT_DIR: lib/wenpai-admin-ui
-      WENPAI_KIT_VERSION: '0.17.0'
-      WENPAI_STRICT_COLORS: '1'
-      WENPAI_STRICT_SPACING: '1'
-      WENPAI_RUN_PHPCS: '0'
-      COMPOSER_MAX_PARALLEL_HTTP: '1'
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: 工具链
-        run: |
-          set -eu
-          for t in php python3; do
-            command -v "$t" >/dev/null 2>&1 || { echo "::error::runner 缺少 $t"; exit 1; }
-          done
-          php -v | head -n 1
-          python3 --version
-
-      - name: 公开仓库文档门禁（public-docs-gate）
-        run: |
-          set -eu
-          python3 scripts/public-docs-gate.py --cwd .
-
-      - name: PHP 语法（php -l）
-        run: |
-          set -eu
-          git ls-files -z '*.php' | grep -zv -e '^vendor/' -e '/vendor/' -e '^node_modules/' \
-            | xargs -0 -r -n 1 php -l >/tmp/php-l.$$ 2>&1 || { cat /tmp/php-l.$$; exit 1; }
-          grep -c 'No syntax errors' /tmp/php-l.$$ | sed 's/^/php -l ok: /'
-          rm -f /tmp/php-l.$$
-
-      - name: vendor 的 kit 完整、版本一致
-        run: |
-          python3 - <<'PY'
-          import os, re, subprocess, sys
-          from pathlib import Path
-          kit = Path(os.environ["WENPAI_KIT_DIR"])
-          want = os.environ.get("WENPAI_KIT_VERSION", "").strip()
-          bad = []
-          if not kit.is_dir():
-              print(f"::error::缺少 {kit}（用套件 scripts/vendor-into-plugin.sh vendor）"); sys.exit(1)
-          ver = (kit / "VERSION").read_text().strip() if (kit / "VERSION").is_file() else ""
-          if not re.fullmatch(r"\d+\.\d+\.\d+(\.\d+)?", ver):
-              bad.append(f"VERSION 不是 x.y.z：{ver!r}")
-          if want and ver != want:
-              bad.append(f"VERSION={ver}，期望 WENPAI_KIT_VERSION={want}")
-          vt = tuple(int(x) for x in ver.split(".")) if re.fullmatch(r"[\d.]+", ver) else (0,)
-          need = ["VERSION", "LICENSE", "php/load.php", "php/class-wenpai-admin-loader.php",
-                  "php/class-wenpai-admin-shell.php", "php/class-wenpai-admin-icons.php",
-                  "css/wenpai-admin.css", "css/wenpai-admin-wp.css", "js/wenpai-admin.js",
-                  "scripts/wenpai-admin-lint.py"]
-          if vt >= (0, 2, 5):
-              need.append("php/class-wenpai-admin-menu.php")
-          if vt >= (0, 3):
-              need.append("css/wenpai-tokens.css")
-          if vt >= (0, 14, 3):
-              need.append("scripts/lib/__init__.py")
-          bad += [f"缺少 {kit / n}" for n in need if not (kit / n).is_file()]
-          if vt >= (0, 14, 1) and not (kit / "php/traits").is_dir():
-              bad.append(f"缺少目录 {kit / 'php/traits'}")
-          if vt >= (0, 14, 3) and not (kit / "scripts/lib/lint").is_dir():
-              bad.append(f"缺少目录 {kit / 'scripts/lib/lint'}")
-          bad += [f"{kit / d} 不该出现在使用方副本里（只放 export-dist 的产物）"
-                  for d in ("prototypes", "docs", "tokens", "tools", ".git") if (kit / d).exists()]
-          # 只许 require load.php；直接 require class-*.php 会让旧副本抢先声明 class。
-          files = subprocess.run(["git", "ls-files", "*.php"], capture_output=True, text=True, check=True).stdout.split()
-          for f in files:
-              if f.startswith(str(kit) + "/") or "/vendor/" in f or f.startswith("vendor/"):
-                  continue
-              for i, line in enumerate(Path(f).read_text(errors="replace").splitlines(), 1):
-                  if re.search(r"wenpai-admin-ui/php/class-", line):
-                      bad.append(f"{f}:{i} 直接 require kit 的 class 文件；只 require php/load.php")
-          for b in bad:
-              print(f"::error::{b}")
-          print(f"kit {kit} VERSION={ver}" + ("" if bad else " ok"))
-          sys.exit(1 if bad else 0)
-          PY
-
-      - name: kit lint（wenpai-admin-lint.py --plugin-root）
-        run: |
-          set -eu
-          args="--plugin-root ."
-          [ "$WENPAI_STRICT_COLORS" = "1" ] && args="$args --strict-colors"
-          [ "$WENPAI_STRICT_SPACING" = "1" ] && args="$args --strict-spacing"
-          python3 "$WENPAI_KIT_DIR/scripts/wenpai-admin-lint.py" $args | tee /tmp/kit-lint.$$
-          if grep -q 'plugin_pages=SKIP' /tmp/kit-lint.$$; then
-            echo "::error::lint 没扫到插件模板（templates/、includes/、src/、assets/js/）"; rm -f /tmp/kit-lint.$$; exit 1
-          fi
-          rm -f /tmp/kit-lint.$$
-
-      - name: 白名单候选包校验（build-candidate.py --check）
-        run: |
-          set -eu
-          python3 scripts/build-candidate.py --check
-
-      - name: 离线单元测试（tests/run-tests.php）
-        run: |
-          set -eu
-          php tests/run-tests.php
-
-      - name: 插件 phpcs
-        if: env.WENPAI_RUN_PHPCS == '1'
-        run: |
-          set -eu
-          if [ -f composer.json ]; then
-            command -v composer >/dev/null 2>&1 || { echo "::error::runner 缺少 composer"; exit 1; }
-            composer install --no-interaction --no-progress --prefer-dist
-          fi
-          if [ -f composer.json ] && python3 -c 'import json,sys; sys.exit(0 if "phpcs" in json.load(open("composer.json")).get("scripts", {}) else 1)'; then
-            composer phpcs
-          elif [ -x vendor/bin/phpcs ]; then
-            vendor/bin/phpcs
-          else
-            echo "::error::没有找到插件自己的 phpcs（composer.json scripts.phpcs 或 vendor/bin/phpcs）。不要用 runner 全局 phpcs，它可能没有 WordPress 标准。"
-            exit 1
-          fi
+    uses: WenPai-org/ci-workflows/.forgejo/workflows/plugin-standard.yml@main
+    with:
+      plugin_slug: wpcaptcha
+      strict_colors: true
+      strict_spacing: true
+      run_phpcs: false
+      run_phpstan: false
+      runs_on: linux-arm64
+      test_command: "bash scripts/gate.sh test && bash scripts/gate.sh package"

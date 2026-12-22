@@ -430,12 +430,13 @@ try {
 // -----------------------------------------------------------------------------
 $ci_workflow = $root . '/.forgejo/workflows/wenpai-admin-ui.yml';
 $ci_src      = is_file( $ci_workflow ) ? (string) file_get_contents( $ci_workflow ) : '';
+$is_reusable = false !== strpos( $ci_src, 'WenPai-org/ci-workflows/.forgejo/workflows/plugin-standard.yml@main' );
 wpc_assert( is_file( $ci_workflow ), '.forgejo/workflows/wenpai-admin-ui.yml exists' );
-wpc_assert( false !== strpos( $ci_src, 'runs-on: linux-arm64' ), 'Forgejo CI targets linux-arm64' );
-wpc_assert( false !== strpos( $ci_src, 'uses: actions/checkout@v4' ), 'Forgejo CI uses actions/checkout@v4' );
-wpc_assert( false !== strpos( $ci_src, 'wenpai-admin-lint.py' ), 'Forgejo CI runs wenpai-admin-lint.py' );
-wpc_assert( false !== strpos( $ci_src, 'php tests/run-tests.php' ), 'Forgejo CI runs php tests/run-tests.php' );
-wpc_assert( false !== strpos( $ci_src, 'public-docs-gate.py' ), 'Forgejo CI runs public-docs-gate.py' );
+wpc_assert( false !== strpos( $ci_src, 'runs-on: linux-arm64' ) || false !== strpos( $ci_src, 'runs_on: linux-arm64' ), 'Forgejo CI targets linux-arm64' );
+wpc_assert( $is_reusable || false !== strpos( $ci_src, 'uses: actions/checkout@v4' ), 'Forgejo CI uses actions/checkout@v4 or reusable plugin-standard.yml' );
+wpc_assert( $is_reusable || false !== strpos( $ci_src, 'wenpai-admin-lint.py' ), 'Forgejo CI runs wenpai-admin-lint.py' );
+wpc_assert( false !== strpos( $ci_src, 'php tests/run-tests.php' ) || false !== strpos( $ci_src, 'bash scripts/gate.sh test' ), 'Forgejo CI runs unit tests' );
+wpc_assert( $is_reusable || false !== strpos( $ci_src, 'public-docs-gate.py' ), 'Forgejo CI runs public-docs-gate.py' );
 
 $docs_out  = array();
 $docs_code = 0;
