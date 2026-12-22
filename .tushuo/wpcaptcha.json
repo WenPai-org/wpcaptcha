@@ -25,7 +25,7 @@
       "marks": [
         {
           "n": 1,
-          "sel": "#wpcaptcha-overview-status",
+          "sel": "#wpcaptcha-overview-ecosystem",
           "label": "确认主验证引擎、双活节点与熔断器状态"
         },
         {
