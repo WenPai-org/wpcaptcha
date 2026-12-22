@@ -20,8 +20,30 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 		 */
 		public static function init() {
 			if ( function_exists( 'add_action' ) ) {
+				add_action( 'wp_abilities_api_categories_init', array( __CLASS__, 'register_category' ) );
 				add_action( 'wp_abilities_api_init', array( __CLASS__, 'register_abilities' ) );
 			}
+		}
+
+		/**
+		 * Register shared WenPai ability category required by WordPress 6.9+ Core Abilities API.
+		 *
+		 * @return void
+		 */
+		public static function register_category() {
+			if ( ! function_exists( 'wp_register_ability_category' ) ) {
+				return;
+			}
+			if ( function_exists( 'wp_has_ability_category' ) && wp_has_ability_category( 'wenpai' ) ) {
+				return;
+			}
+			wp_register_ability_category(
+				'wenpai',
+				array(
+					'label'       => 'WenPai Ecosystem',
+					'description' => 'WenPai WordPress ecosystem abilities.',
+				)
+			);
 		}
 
 		/**
@@ -38,6 +60,7 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 				'wpcaptcha/get-status',
 				array(
 					'label'               => 'Get WPCaptcha Status',
+					'category'            => 'wenpai',
 					'description'         => 'Returns active captcha engine, circuit breaker state, Fail-Open L1 status, and non-PII daily metrics without exposing secrets.',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -62,6 +85,7 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 				'wpcaptcha/verify-token',
 				array(
 					'label'               => 'Verify WPCaptcha Token',
+					'category'            => 'wenpai',
 					'description'         => 'Verifies a submitted captcha token or AI agent credential through the active engine with fallback and Fail-Open L1 protection.',
 					'input_schema'        => array(
 						'type'       => 'object',
@@ -90,6 +114,7 @@ if ( ! class_exists( 'WPCaptcha_Abilities' ) ) {
 				'wpcaptcha/configure-wordyeah',
 				array(
 					'label'               => 'Configure WordYeah Captcha Engine',
+					'category'            => 'wenpai',
 					'description'         => 'Configures WordYeah as the primary captcha engine with automatic CN/Global dual-node failover and masked secret output.',
 					'input_schema'        => array(
 						'type'       => 'object',
