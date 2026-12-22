@@ -366,7 +366,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 			$manager  = $this->resolve_engine_manager();
 			$settings = $options->get_all();
 
-			$version         = defined( 'WPCAPTCHA_VERSION' ) ? (string) WPCAPTCHA_VERSION : '1.0.1';
+			$version         = defined( 'WPCAPTCHA_VERSION' ) ? (string) WPCAPTCHA_VERSION : '1.0.2';
 			$primary_engine  = isset( $settings['primary_engine'] ) ? (string) $settings['primary_engine'] : 'wordyeah';
 			$fallback_engine = isset( $settings['fallback_engine'] ) ? (string) $settings['fallback_engine'] : 'wordyeah';
 			$fail_open       = ! empty( $settings['fail_open_l1'] );

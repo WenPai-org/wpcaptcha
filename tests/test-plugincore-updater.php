@@ -11,7 +11,7 @@ define( 'ABSPATH', '/tmp/wp/' );
 define( 'WPCAPTCHA_TESTING', true );
 define( 'WENPAI_CORE_UNIT_TEST', true );
 define( 'WPCAPTCHA_DIR', dirname( __DIR__ ) . '/' );
-define( 'WPCAPTCHA_VERSION', '1.0.1' );
+define( 'WPCAPTCHA_VERSION', '1.0.2' );
 
 $GLOBALS['wpc_upd_filters']    = array();
 $GLOBALS['wpc_upd_actions']    = array();
@@ -160,9 +160,9 @@ $transport    = static function ( string $url, array $args ) use ( &$captured_ur
 					'plugins' => array(
 						'wpcaptcha/wpcaptcha.php' => array(
 							'slug'    => 'wpcaptcha',
-							'version' => '1.0.2',
+							'version' => '1.0.3',
 							'url'     => 'https://wpcy.com/captcha',
-							'package' => 'https://updates.wenpai.net/releases/wpcaptcha-1.0.2.zip',
+							'package' => 'https://updates.wenpai.net/releases/wpcaptcha-1.0.3.zip',
 							'icons'   => array(
 								'svg' => 'https://updates.wenpai.net/bad.svg',
 								'2x'  => 'https://updates.wenpai.net/icon-256.png',
@@ -179,13 +179,13 @@ $transport    = static function ( string $url, array $args ) use ( &$captured_ur
 			array(
 				'name'    => '文派验证码',
 				'slug'    => 'wpcaptcha',
-				'version' => '1.0.2',
+				'version' => '1.0.3',
 			)
 		),
 	);
 };
 
-$updater = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.1', array( 'transport' => $transport ) );
+$updater = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.2', array( 'transport' => $transport ) );
 $assert( $updater->client() instanceof \WenPai\PluginCore\Updater\UpdaterClient, 'PC2.1 WPCaptcha_Updater delegates to UpdaterClient' );
 $assert( $updater->is_registered(), 'PC2.2 WPCaptcha_Updater registers hooks when not overridden' );
 $assert( ! empty( $GLOBALS['wpc_upd_filters']['update_plugins_updates.wenpai.net'] ), 'PC2.3 registers update_plugins_updates.wenpai.net' );
@@ -196,7 +196,7 @@ $assert( ! empty( $GLOBALS['wpc_upd_actions']['upgrader_process_complete'] ), 'P
 // 3. check_update and plugin_info with whitelabel brand_callback.
 $upd = $updater->check_update( false, array(), 'wpcaptcha/wpcaptcha.php', array( 'zh_CN' ) );
 $assert( 'https://updates.wenpai.net/api/v1/update-check' === $captured_url, 'PC3.1 update-check hits updates.wenpai.net/api/v1/update-check' );
-$assert( is_object( $upd ) && '1.0.2' === ( $upd->new_version ?? '' ), 'PC3.2 check_update returns newer version payload' );
+$assert( is_object( $upd ) && '1.0.3' === ( $upd->new_version ?? '' ), 'PC3.2 check_update returns newer version payload' );
 $assert( is_object( $upd ) && ! isset( $upd->icons['svg'] ) && isset( $upd->icons['2x'] ), 'PC3.3 check_update strips svg icon' );
 
 $GLOBALS['wpc_upd_brand'] = '企业专属人机盾';
@@ -207,12 +207,12 @@ $GLOBALS['wpc_upd_brand'] = '';
 // 4. Cooperative override filters.
 $GLOBALS['wpc_upd_filters']   = array();
 $GLOBALS['wpc_upd_overrides'] = array( 'wpcaptcha_updater_override' => true );
-$y1                           = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.1' );
+$y1                           = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.2' );
 $assert( ! $y1->is_registered() && empty( $GLOBALS['wpc_upd_filters']['update_plugins_updates.wenpai.net'] ), 'PC4.1 yields on wpcaptcha_updater_override' );
 
 $GLOBALS['wpc_upd_filters']   = array();
 $GLOBALS['wpc_upd_overrides'] = array( 'wenpai_updater_override' => true );
-$y2                           = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.1' );
+$y2                           = new WPCaptcha_Updater( 'wpcaptcha/wpcaptcha.php', '1.0.2' );
 $assert( ! $y2->is_registered() && empty( $GLOBALS['wpc_upd_filters']['update_plugins_updates.wenpai.net'] ), 'PC4.2 yields on wenpai_updater_override' );
 $GLOBALS['wpc_upd_overrides'] = array();
 

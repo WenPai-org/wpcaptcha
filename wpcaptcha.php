@@ -3,7 +3,7 @@
  * Plugin Name: 文派验证码
  * Plugin URI: https://wpcy.com/captcha
  * Description: 文派验证码（WPCaptcha）：多源人机验证聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及熔断防锁死保护。
- * Version: 1.0.1
+ * Version: 1.0.2
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: 文派开源
@@ -22,7 +22,7 @@ if ( ! defined( 'ABSPATH' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
 }
 
 if ( ! defined( 'WPCAPTCHA_VERSION' ) ) {
-	define( 'WPCAPTCHA_VERSION', '1.0.1' );
+	define( 'WPCAPTCHA_VERSION', '1.0.2' );
 }
 if ( ! defined( 'WPCAPTCHA_FILE' ) ) {
 	define( 'WPCAPTCHA_FILE', __FILE__ );

@@ -10,8 +10,8 @@ set -euo pipefail
 #   trademarked_term         : "wp" prefix in WPCaptcha / wpcaptcha brand
 #
 # Usage:
-#   bash scripts/plugin-check.sh [--path=<WP_ROOT>] [--zip=dist/wpcaptcha-1.0.1-candidate.zip]
-#   bash scripts/plugin-check.sh --unpack-only [--zip=dist/wpcaptcha-1.0.1-candidate.zip]
+#   bash scripts/plugin-check.sh [--path=<WP_ROOT>] [--zip=dist/wpcaptcha-1.0.2-candidate.zip]
+#   bash scripts/plugin-check.sh --unpack-only [--zip=dist/wpcaptcha-1.0.2-candidate.zip]
 
 PLUGIN_SLUG="wpcaptcha"
 IGNORE_CODES="plugin_updater_detected,trademarked_term"

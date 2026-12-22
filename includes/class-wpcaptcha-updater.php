@@ -22,7 +22,7 @@ if ( ! class_exists( 'WPCaptcha_Updater', false ) ) {
 	 */
 	class WPCaptcha_Updater {
 
-		const VERSION         = '1.0.0';
+		const VERSION         = '1.0.2';
 		const API_URL         = 'https://updates.wenpai.net/api/v1';
 		const PLUGIN_HOME_URL = 'https://wpcy.com/captcha';
 

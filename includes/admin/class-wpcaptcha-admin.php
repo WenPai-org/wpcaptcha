@@ -143,7 +143,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				$style_deps[] = Wenpai_Admin_Loader::STYLE_HANDLE;
 			}
 			if ( function_exists( 'wp_register_style' ) && function_exists( 'wp_enqueue_style' ) && defined( 'WPCAPTCHA_URL' ) ) {
-				$ver = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.1';
+				$ver = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.2';
 				wp_register_style( 'wpcaptcha-admin', WPCAPTCHA_URL . 'assets/css/wpcaptcha-admin.css', $style_deps, $ver );
 				wp_enqueue_style( 'wpcaptcha-admin' );
 			}
@@ -203,7 +203,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			$ico           = static function ( $name ) {
 				return class_exists( 'Wenpai_Admin_Icons', false ) ? Wenpai_Admin_Icons::svg( $name ) : '';
 			};
-			$ver        = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.1';
+			$ver        = defined( 'WPCAPTCHA_VERSION' ) ? WPCAPTCHA_VERSION : '1.0.2';
 			$shell_args = array(
 				'slug'               => self::PAGE_SLUG,
 				'name'               => $brand_name,
