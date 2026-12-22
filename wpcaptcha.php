@@ -37,6 +37,11 @@ if ( ! defined( 'WPCAPTCHA_URL' ) ) {
 	);
 }
 
+// Load WenPai Plugin Core at top level across admin, cron, REST, and CLI contexts.
+if ( file_exists( WPCAPTCHA_DIR . 'lib/wenpai-admin-ui/core/load.php' ) ) {
+	require_once WPCAPTCHA_DIR . 'lib/wenpai-admin-ui/core/load.php';
+}
+
 // Load WenPai Admin UI kit at top level only in admin context when present.
 if (
 	function_exists( 'is_admin' )
@@ -58,6 +63,8 @@ require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-engine-manager.php';
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-interop.php';
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-cli.php';
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-abilities.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-eco-guard.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-updater.php';
 
 if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 
@@ -224,6 +231,9 @@ if ( ! function_exists( 'wpcaptcha_boot_plugin' ) ) {
 
 if ( function_exists( 'add_action' ) ) {
 	add_action( 'plugins_loaded', 'wpcaptcha_boot_plugin', 10 );
+	if ( ! defined( 'WPCAPTCHA_TESTING' ) ) {
+		add_action( 'plugins_loaded', array( 'WPCaptcha_Updater', 'boot' ), 20 );
+	}
 } else {
 	wpcaptcha_boot_plugin();
 }
