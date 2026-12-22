@@ -19,6 +19,9 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			$public   = $options->get_public_snapshot();
 
 			Wenpai_Admin_Shell::page_head( '引擎与灾备', '选择主验证引擎，配置 3.5 秒客户端超时兜底与 3 秒服务端熔断策略。' );
+			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
+				WPCaptcha_Multisite_UI::render_scope_banner( false );
+			}
 			echo '<form id="wpcaptcha-engines-form" method="post" action="" class="wenpai-stack">';
 			echo '<input type="hidden" name="wpcaptcha_action" value="wpcaptcha_save_engines">';
 			if ( function_exists( 'wp_nonce_field' ) ) {
@@ -125,14 +128,15 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 		}
 
 		private static function build_input_row( $type, $name, $title, $desc, $value, $placeholder ) {
-			$fid = 'wpcaptcha-' . $name;
+			$fid   = 'wpcaptcha-' . $name;
+			$badge = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( $name ) : '';
 			return Wenpai_Admin_UI::row_html( array(
 				'class'        => 'wpcaptcha-row--input',
 				'title'        => $title,
 				'title_id'     => $fid . '-t',
 				'desc'         => $desc,
 				'desc_id'      => $fid . '-d',
-				'control_html' => '<input type="' . esc_attr( $type ) . '" class="wpcaptcha-input--wide" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" aria-labelledby="' . esc_attr( $fid . '-t' ) . '" aria-describedby="' . esc_attr( $fid . '-d' ) . '">',
+				'control_html' => ( '' !== $badge ? $badge . ' ' : '' ) . '<input type="' . esc_attr( $type ) . '" class="wpcaptcha-input--wide" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '" placeholder="' . esc_attr( $placeholder ) . '" autocomplete="off" aria-labelledby="' . esc_attr( $fid . '-t' ) . '" aria-describedby="' . esc_attr( $fid . '-d' ) . '">',
 			) );
 		}
 
@@ -154,6 +158,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 
 		private static function build_switch_row( $name, $title, $desc, $checked ) {
 			$fid    = 'wpcaptcha-' . $name;
+			$map_k  = 'client_fallback' === $name ? 'fallback_engine' : ( 'circuit_breaker_enabled' === $name ? 'circuit_breaker_threshold' : $name );
+			$badge  = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( $map_k ) : '';
 			$switch = class_exists( 'Wenpai_Admin_Settings', false )
 				? Wenpai_Admin_Settings::switch_html( array(
 					'id'          => $fid,
@@ -170,7 +176,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				'title_id'     => $fid . '-t',
 				'desc'         => $desc,
 				'desc_id'      => $fid . '-d',
-				'control_html' => $switch,
+				'control_html' => ( '' !== $badge ? $badge . ' ' : '' ) . $switch,
 			) );
 		}
 	}

@@ -156,6 +156,9 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 			if ( ! is_array( $stored ) ) {
 				$stored = array();
 			}
+			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) ) {
+				return WPCaptcha_Multisite_Store::resolve_effective_settings( $stored );
+			}
 
 			return array_merge( $defaults, $stored );
 		}
@@ -195,15 +198,20 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				$raw['wordyeah_fallback_endpoint'] = $raw['wordyeah_fallback_issue_endpoint'];
 			}
 
-			$current   = $this->get_all();
-			$merged    = array_merge( $current, $raw );
-			$sanitized = self::sanitize( $merged );
+			$stored_old = function_exists( 'get_option' ) ? get_option( self::OPTION_NAME, array() ) : array();
+			$stored_old = is_array( $stored_old ) ? $stored_old : array();
+			$current    = $this->get_all();
+			$merged     = array_merge( $current, $raw );
+			$sanitized  = self::sanitize( $merged );
+			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) ) {
+				$sanitized = WPCaptcha_Multisite_Store::enforce_subsite_save( $sanitized, $stored_old );
+			}
 
 			if ( function_exists( 'update_option' ) ) {
 				update_option( self::OPTION_NAME, $sanitized );
 			}
 
-			return $sanitized;
+			return $this->get_all();
 		}
 
 		/**

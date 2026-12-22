@@ -67,6 +67,9 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 		public function get_ecosystem() { return $this->ecosystem; }
 
 		public function register_menu() {
+			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) && WPCaptcha_Multisite_Store::should_hide_subsite_menu() ) {
+				return false;
+			}
 			$display = $this->ecosystem->get_display();
 			$args    = array(
 				'slug'       => self::PAGE_SLUG,

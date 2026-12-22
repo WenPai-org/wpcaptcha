@@ -1,0 +1,13 @@
+.git
+.gitignore
+.forgejo
+.tushuo
+docs
+tests
+scripts
+prototypes
+dist
+AGENTS.md
+CHANGELOG.md
+SECURITY.md
+wenpai-plugin.json

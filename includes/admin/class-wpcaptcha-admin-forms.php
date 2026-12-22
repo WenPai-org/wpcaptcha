@@ -18,6 +18,9 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 			$enabled  = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] ) ? $settings['enabled_forms'] : array();
 
 			Wenpai_Admin_Shell::page_head( '表单防护', '选择需要接入人机核验的表单入口。已登录管理员在评论场景默认免检。' );
+			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
+				WPCaptcha_Multisite_UI::render_scope_banner( false, array( 'enabled_forms' ) );
+			}
 			echo '<form id="wpcaptcha-forms-form" method="post" action="" class="wenpai-stack">';
 			echo '<input type="hidden" name="wpcaptcha_action" value="wpcaptcha_save_forms">';
 			if ( function_exists( 'wp_nonce_field' ) ) {

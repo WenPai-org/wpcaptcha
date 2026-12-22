@@ -453,6 +453,7 @@ $companion_suites = array(
 	__DIR__ . '/test-release-pack.php',
 	__DIR__ . '/test-agent-cli.php',
 	__DIR__ . '/test-plugincore-updater.php',
+	__DIR__ . '/unit-golden-template-v0162.php',
 );
 
 foreach ( $companion_suites as $suite_path ) {

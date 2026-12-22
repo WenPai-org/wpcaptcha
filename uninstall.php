@@ -31,7 +31,17 @@ $wpcaptcha_uninstall_site = static function () {
 		'wpcaptcha_failopen_count',
 		'wpcaptcha_l1_signing_secret',
 		'wpcaptcha_license_entitlement_cache',
+		'wpcaptcha_ms_store',
+		'wpcaptcha_telemetry_opt_in',
+		'wenpai_eco_services_wpcaptcha',
+		'_wpcaptcha_demo_backup',
+		'_wpcaptcha_demo_state',
+		'_wpcaptcha_demo_stats',
 	);
+
+	if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+		wp_clear_scheduled_hook( 'wenpai_core_usage_beacon_wpcaptcha' );
+	}
 
 	if ( function_exists( 'delete_option' ) ) {
 		foreach ( $options_to_delete as $option_name ) {
@@ -90,6 +100,11 @@ if (
 	&& function_exists( 'switch_to_blog' )
 	&& function_exists( 'restore_current_blog' )
 ) {
+	if ( function_exists( 'delete_site_option' ) ) {
+		delete_site_option( 'wpcaptcha_network_enabled' );
+		delete_site_option( 'wpcaptcha_ms_store' );
+		delete_site_option( 'wenpai_core_hide_subsite_menu_wpcaptcha' );
+	}
 	$wpcaptcha_site_ids = get_sites( array( 'fields' => 'ids' ) );
 	if ( is_array( $wpcaptcha_site_ids ) ) {
 		foreach ( $wpcaptcha_site_ids as $wpcaptcha_site_id ) {

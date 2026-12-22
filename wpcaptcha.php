@@ -53,6 +53,11 @@ if (
 
 // Core Lane 1 classes.
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-options.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-multisite-store.php';
+require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-telemetry.php';
+require_once WPCAPTCHA_DIR . 'includes/demo/class-wpcaptcha-demo-catalog.php';
+require_once WPCAPTCHA_DIR . 'includes/demo/class-wpcaptcha-demo-fixtures.php';
+require_once WPCAPTCHA_DIR . 'includes/demo/class-wpcaptcha-demo-cli.php';
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-ecosystem.php';
 require_once WPCAPTCHA_DIR . 'includes/class-wpcaptcha-failopen-l1.php';
 require_once WPCAPTCHA_DIR . 'includes/engines/interface-wpcaptcha-engine.php';
@@ -142,8 +147,14 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 			$this->ecosystem      = new WPCaptcha_Ecosystem( $this->options, $this->engine_manager );
 
 			WPCaptcha_Interop::set_runtime( $this->engine_manager, $this->ecosystem );
+			WPCaptcha_Multisite_Store::init();
+			WPCaptcha_Telemetry::init();
 			$this->ecosystem->register_hooks();
+			WPCaptcha_Telemetry::register_suite( $this->ecosystem );
 			WPCaptcha_CLI::register();
+			if ( defined( 'WP_CLI' ) && WP_CLI && class_exists( 'WP_CLI' ) ) {
+				WP_CLI::add_command( 'wpcaptcha demo', 'WPCaptcha_Demo_CLI_Command' );
+			}
 			WPCaptcha_Abilities::init();
 
 			$this->load_optional_modules();
@@ -163,6 +174,9 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 				$this->admin = new WPCaptcha_Admin( $this->options, $this->engine_manager, $this->ecosystem );
 				if ( function_exists( 'add_action' ) && ! defined( 'WPCAPTCHA_TESTING' ) ) {
 					$this->admin->init();
+					if ( function_exists( 'is_multisite' ) && is_multisite() && class_exists( 'WPCaptcha_Multisite_UI' ) ) {
+						( new WPCaptcha_Multisite_UI( $this->ecosystem ) )->init();
+					}
 				}
 			}
 
@@ -233,6 +247,13 @@ if ( function_exists( 'add_action' ) ) {
 	add_action( 'plugins_loaded', 'wpcaptcha_boot_plugin', 10 );
 	if ( ! defined( 'WPCAPTCHA_TESTING' ) ) {
 		add_action( 'plugins_loaded', array( 'WPCaptcha_Updater', 'boot' ), 20 );
+		if ( function_exists( 'register_deactivation_hook' ) ) {
+			register_deactivation_hook( __FILE__, static function () {
+				if ( function_exists( 'wp_clear_scheduled_hook' ) ) {
+					wp_clear_scheduled_hook( 'wenpai_core_usage_beacon_wpcaptcha' );
+				}
+			} );
+		}
 	}
 } else {
 	wpcaptcha_boot_plugin();
