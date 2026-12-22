@@ -452,6 +452,7 @@ $companion_suites = array(
 	__DIR__ . '/test-redteam.php',
 	__DIR__ . '/test-release-pack.php',
 	__DIR__ . '/test-agent-cli.php',
+	__DIR__ . '/test-plugincore-updater.php',
 );
 
 foreach ( $companion_suites as $suite_path ) {
