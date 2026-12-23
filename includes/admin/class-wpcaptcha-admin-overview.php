@@ -174,15 +174,15 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 
 			Wenpai_Admin_UI::card_open( array( 'attrs' => array( 'id' => 'wpcaptcha-overview-ecosystem' ) ) );
 			Wenpai_Admin_UI::section_title( array( 'title' => $white_labeled ? '运行授权与兼容检测' : '文派生态联动' ) );
-			if ( ! $white_labeled ) {
-				Wenpai_Admin_UI::row( array(
-					'icon'  => 'plug',
-					'state' => ! empty( $binding['bound'] ) ? 'ok' : '',
-					'title' => 'wp-china-yes 站点绑定',
-					'desc'  => ! empty( $binding['bound'] ) ? '已共享 wenpai_site_binding 站点身份（Site ID: ' . ( '' !== $binding['site_id'] ? $binding['site_id'] : '已绑定' ) . '）。' : '未检测到 wp-china-yes 站点绑定，可独立运行核心验证功能。',
-					'pill'  => array( 'text' => ! empty( $binding['bound'] ) ? '已绑定' : '未绑定', 'state' => ! empty( $binding['bound'] ) ? 'ok' : 'mute' ),
-				) );
-			}
+			$binding_desc = ! empty( $binding['bound'] )
+				? '已共享 wenpai_site_binding 站点身份（Site ID: ' . ( '' !== $binding['site_id'] ? $binding['site_id'] : '已绑定' ) . '），支持文派通行证免密签发无言验证凭证与全套白标继承。'
+				: '启用文派叶子后自动共享站点通行证身份，免密签发无言验证凭证并继承全套白标策略；手动填写密钥与表单防护始终免费可用。';
+			Wenpai_Admin_UI::unlock_gate( array(
+				'requires_plugin' => 'wp-china-yes',
+				'feature_title'   => '文派通行证免密签发与全套白标',
+				'feature_desc'    => $binding_desc,
+				'whitelabel'      => $white_labeled,
+			) );
 			Wenpai_Admin_UI::row( array(
 				'icon'        => 'link',
 				'state'       => 'ok',

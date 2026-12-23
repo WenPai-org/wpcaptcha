@@ -142,6 +142,7 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				'enabled_forms'                     => array( 'login', 'register', 'lostpassword', 'comment' ),
 				'cf7_auto_inject'                   => true,
 				'keep_data_on_uninstall'            => false,
+				'wpcy_passport_auto_issue'          => false,
 			);
 		}
 
@@ -203,6 +204,12 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 			$current    = $this->get_all();
 			$merged     = array_merge( $current, $raw );
 			$sanitized  = self::sanitize( $merged );
+			if ( ! self::is_wpcy_active() ) {
+				$defaults                              = self::get_defaults();
+				$sanitized['wpcy_passport_auto_issue'] = array_key_exists( 'wpcy_passport_auto_issue', $stored_old )
+					? (bool) $stored_old['wpcy_passport_auto_issue']
+					: (bool) $defaults['wpcy_passport_auto_issue'];
+			}
 			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) ) {
 				$sanitized = WPCaptcha_Multisite_Store::enforce_subsite_save( $sanitized, $stored_old );
 			}
@@ -333,7 +340,28 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				? (bool) $input['keep_data_on_uninstall']
 				: $defaults['keep_data_on_uninstall'];
 
+			$out['wpcy_passport_auto_issue'] = isset( $input['wpcy_passport_auto_issue'] )
+				? (bool) $input['wpcy_passport_auto_issue']
+				: $defaults['wpcy_passport_auto_issue'];
+
 			return $out;
+		}
+
+		/**
+		 * Check whether WP-China-Yes is active for S2 unlock gate server-side guards.
+		 *
+		 * @return bool
+		 */
+		public static function is_wpcy_active() {
+			if ( class_exists( 'Wenpai_Admin_UI', false ) && method_exists( 'Wenpai_Admin_UI', 'is_required_plugin_active' ) ) {
+				return (bool) Wenpai_Admin_UI::is_required_plugin_active( 'wp-china-yes' );
+			}
+			$active = false;
+			if ( function_exists( 'apply_filters' ) ) {
+				$active = (bool) apply_filters( 'wenpai_is_wp-china-yes_active', $active, 'wp-china-yes', array() );
+				$active = (bool) apply_filters( 'wenpai_is_wp_china_yes_active', $active, 'wp-china-yes', array() );
+			}
+			return $active;
 		}
 
 		/**

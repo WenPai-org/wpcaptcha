@@ -357,6 +357,12 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			if ( isset( $data['circuit_breaker_enabled'] ) ) {
 				$payload['circuit_breaker_threshold'] = '0' === (string) $data['circuit_breaker_enabled'] ? 10 : 3;
 			}
+			$wpcy_active = class_exists( 'Wenpai_Admin_UI', false ) && method_exists( 'Wenpai_Admin_UI', 'is_required_plugin_active' )
+				? Wenpai_Admin_UI::is_required_plugin_active( 'wp-china-yes' )
+				: WPCaptcha_Options::is_wpcy_active();
+			if ( $wpcy_active && isset( $data['wpcy_passport_auto_issue'] ) ) {
+				$payload['wpcy_passport_auto_issue'] = ! empty( $data['wpcy_passport_auto_issue'] ) && '0' !== (string) $data['wpcy_passport_auto_issue'];
+			}
 			foreach ( WPCaptcha_Options::get_secret_keys() as $secret_key ) {
 				if ( isset( $data[ $secret_key ] ) && '' !== trim( $unslash( $data[ $secret_key ] ) ) ) {
 					$payload[ $secret_key ] = trim( $unslash( $data[ $secret_key ] ) );

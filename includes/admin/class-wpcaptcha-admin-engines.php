@@ -14,9 +14,11 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 	class WPCaptcha_Admin_Engines {
 
 		public static function render( WPCaptcha_Admin $admin ) {
-			$options  = $admin->get_options();
-			$settings = $options->get_all();
-			$public   = $options->get_public_snapshot();
+			$options       = $admin->get_options();
+			$settings      = $options->get_all();
+			$public        = $options->get_public_snapshot();
+			$display       = $admin->get_ecosystem()->get_display();
+			$white_labeled = ! empty( $display['whitelabel'] );
 
 			Wenpai_Admin_Shell::page_head( '引擎与灾备', '选择主验证引擎，配置 3.5 秒客户端超时兜底与 3 秒服务端熔断策略。' );
 			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
@@ -28,14 +30,14 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				wp_nonce_field( 'wpcaptcha_save_engines', '_wpnonce' );
 			}
 
-			self::render_primary_card( $settings, $public );
+			self::render_primary_card( $settings, $public, $white_labeled );
 			self::render_failover_card( $settings, $public );
 
 			Wenpai_Admin_UI::savebar( array( 'message' => '引擎与灾备设置已修改', 'submit_label' => '保存设置' ) );
 			echo '</form>';
 		}
 
-		private static function render_primary_card( array $settings, array $public ) {
+		private static function render_primary_card( array $settings, array $public, $white_labeled = false ) {
 			Wenpai_Admin_UI::card_open( array(
 				'title' => '主验证引擎',
 				'sub'   => '默认推荐无言验证，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
@@ -67,6 +69,27 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			echo self::build_input_row( 'url', 'wordyeah_widget_url', '无言前端组件脚本地址', '默认使用 /v1/public/widget.js，加载失败时自动回退至备用节点与本地内置脚本。', (string) $settings['wordyeah_widget_url'], 'https://captcha.wenpai.net/v1/public/widget.js' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_input_row( 'text', 'wordyeah_site_key', '无言 Sitekey', '填写无言验证站点公钥，用于前台无感挑战签发。', (string) $settings['wordyeah_site_key'], 'wpcap_site_...' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_secret_row( 'wordyeah_secret_key', '无言 Secret', '仅用于服务端 HMAC 票据核验。留空保存可保持当前已存储的密钥不变。', (string) $public['wordyeah_secret_key'], ! empty( $public['wordyeah_secret_key_is_set'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+
+			$wpcy_active    = class_exists( 'Wenpai_Admin_UI', false ) && method_exists( 'Wenpai_Admin_UI', 'is_required_plugin_active' )
+				? Wenpai_Admin_UI::is_required_plugin_active( 'wp-china-yes' )
+				: WPCaptcha_Options::is_wpcy_active();
+			$wpcy_auto_on   = ! empty( $settings['wpcy_passport_auto_issue'] );
+			$wpcy_gate_html = Wenpai_Admin_UI::unlock_gate_html( array(
+				'requires_plugin' => 'wp-china-yes',
+				'feature_title'   => '文派通行证免密签发与全套白标',
+				'feature_desc'    => '启用文派叶子后自动复用站点通行证免密签发无言验证凭证，并继承全套白标交付策略；手动填写各引擎密钥与表单防护始终免费。',
+				'inline'          => true,
+				'whitelabel'      => (bool) $white_labeled,
+			) );
+			echo self::build_switch_row(
+				'wpcy_passport_auto_issue',
+				'文派通行证免密签发无言验证凭证',
+				'自动通过文派叶子站点绑定申请并轮换无言验证高配额密钥，无需手工复制粘贴。',
+				$wpcy_auto_on,
+				! $wpcy_active,
+				'wp-china-yes'
+			); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo $wpcy_gate_html; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 
 			Wenpai_Admin_UI::card_close();
 		}
@@ -156,7 +179,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			) );
 		}
 
-		private static function build_switch_row( $name, $title, $desc, $checked ) {
+		private static function build_switch_row( $name, $title, $desc, $checked, $disabled = false, $requires_plugin = '' ) {
 			$fid    = 'wpcaptcha-' . $name;
 			$map_k  = 'client_fallback' === $name ? 'fallback_engine' : ( 'circuit_breaker_enabled' === $name ? 'circuit_breaker_threshold' : $name );
 			$badge  = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( $map_k ) : '';
@@ -165,19 +188,30 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 					'id'          => $fid,
 					'name'        => $name,
 					'checked'     => (bool) $checked,
+					'disabled'    => (bool) $disabled,
 					'on'          => '已开启',
 					'off'         => '已关闭',
 					'labelledby'  => $fid . '-t',
 					'describedby' => $fid . '-d',
 				) )
-				: '<input type="checkbox" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . '>';
-			return Wenpai_Admin_UI::row_html( array(
+				: '<input type="checkbox" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . ( $disabled ? ' disabled="disabled"' : '' ) . '>';
+			$row_args = array(
 				'title'        => $title,
 				'title_id'     => $fid . '-t',
 				'desc'         => $desc,
 				'desc_id'      => $fid . '-d',
 				'control_html' => ( '' !== $badge ? $badge . ' ' : '' ) . $switch,
-			) );
+			);
+			if ( '' !== $requires_plugin ) {
+				$row_args['attrs'] = array(
+					'data-wenpai-requires-plugin' => $requires_plugin,
+					'data-wenpai-plugin-locked'   => $disabled ? '1' : '0',
+				);
+				if ( $disabled ) {
+					$row_args['class'] = 'is-disabled';
+				}
+			}
+			return Wenpai_Admin_UI::row_html( $row_args );
 		}
 	}
 }

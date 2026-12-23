@@ -497,5 +497,111 @@ assert_true( false !== strpos( $html_engines, 'wpcaptcha-row--input' ) && false 
 $html_tools_ui = render_tab( $admin, 'tools' );
 assert_true( false !== strpos( $html_tools_ui, 'wenpai-tool-card--reset' ) && false === strpos( $html_tools_ui, 'card-foot start"><button type="submit" class="btn btn-danger"' ), 'A15.8 Tools tab renders circuit reset card with standard kit danger confirm-gate layout' );
 
+// 16. Wave-7 S2 native unlock_gate() + server-side wp-china-yes guard.
+remove_all_filters( 'wenpai_is_wp-china-yes_active' );
+remove_all_filters( 'wenpai_is_wp_china_yes_active' );
+remove_all_filters( 'wenpai_plugin_display' );
+update_option( WPCaptcha_Ecosystem::SITE_BINDING_OPTION, array() );
+$raw_stored = get_option( WPCaptcha_Options::OPTION_NAME, array() );
+$raw_stored['wpcy_passport_auto_issue'] = false;
+update_option( WPCaptcha_Options::OPTION_NAME, $raw_stored );
+
+// 16.1 Locked state: render locked unlock_gate + disabled switch.
+add_filter( 'wenpai_is_wp_china_yes_active', function () { return false; } );
+$html_ov_locked  = render_tab( $admin, 'overview' );
+$html_eng_locked = render_tab( $admin, 'engines' );
+assert_true(
+	false !== strpos( $html_ov_locked, 'data-wenpai-unlock-gate="wp-china-yes"' ) && false !== strpos( $html_ov_locked, 'data-wenpai-unlock-state="locked"' ),
+	'A16.1 Overview renders locked native wp-china-yes unlock_gate when inactive'
+);
+assert_true(
+	false !== strpos( $html_eng_locked, 'data-wenpai-unlock-gate="wp-china-yes"' ) && false !== strpos( $html_eng_locked, 'data-wenpai-unlock-state="locked"' ),
+	'A16.2 Engines tab renders locked inline wp-china-yes unlock_gate when inactive'
+);
+assert_true(
+	1 === preg_match( '/id="wpcaptcha-wpcy_passport_auto_issue"[^>]*disabled/', $html_eng_locked ),
+	'A16.3 Engines wpcy_passport_auto_issue switch is disabled when wp-china-yes is inactive'
+);
+
+// 16.2 Server-side bypass guard: forged POST rejected and old value preserved.
+$forged_save = $admin->handle_post_actions( array(
+	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
+	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'           => 'wordyeah',
+	'wordyeah_site_key'        => 'wy_free_key_preserved',
+	'wpcy_passport_auto_issue' => '1',
+) );
+assert_true( true === $forged_save['ok'], 'A16.4 Manual engine save still succeeds while wp-china-yes is inactive' );
+assert_true( 'wy_free_key_preserved' === $plugin->options->get( 'wordyeah_site_key' ), 'A16.5 Manual WordYeah key remains free and writable when locked' );
+assert_true( false === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.6 Server-side guard rejects forged wpcy_passport_auto_issue=1 when locked' );
+
+// Also preserve pre-existing true value when locked and forged POST tries to flip to 0.
+$raw_stored = get_option( WPCaptcha_Options::OPTION_NAME, array() );
+$raw_stored['wpcy_passport_auto_issue'] = true;
+update_option( WPCaptcha_Options::OPTION_NAME, $raw_stored );
+$admin->handle_post_actions( array(
+	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
+	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'           => 'wordyeah',
+	'wpcy_passport_auto_issue' => '0',
+) );
+assert_true( true === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.7 Server-side guard preserves pre-existing true value when locked' );
+
+// 16.3 Unlocked state: active filter unlocks gate, enables switch, allows save.
+remove_all_filters( 'wenpai_is_wp_china_yes_active' );
+add_filter( 'wenpai_is_wp_china_yes_active', function () { return true; } );
+$html_ov_unlocked  = render_tab( $admin, 'overview' );
+$html_eng_unlocked = render_tab( $admin, 'engines' );
+assert_true(
+	false !== strpos( $html_ov_unlocked, 'data-wenpai-unlock-state="unlocked"' ) && false !== strpos( $html_ov_unlocked, '已联动' ),
+	'A16.8 Overview unlock_gate switches to unlocked + 已联动 when wp-china-yes is active'
+);
+assert_true(
+	false !== strpos( $html_eng_unlocked, 'data-wenpai-unlock-state="unlocked"' ) && 0 === preg_match( '/id="wpcaptcha-wpcy_passport_auto_issue"[^>]*disabled/', $html_eng_unlocked ),
+	'A16.9 Engines unlock_gate unlocks and switch is enabled when wp-china-yes is active'
+);
+$admin->handle_post_actions( array(
+	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
+	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'           => 'wordyeah',
+	'wpcy_passport_auto_issue' => '0',
+) );
+assert_true( false === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.10 Unlocked save allows updating wpcy_passport_auto_issue to false' );
+$admin->handle_post_actions( array(
+	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
+	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'           => 'wordyeah',
+	'wpcy_passport_auto_issue' => '1',
+) );
+assert_true( true === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.11 Unlocked save allows updating wpcy_passport_auto_issue to true' );
+
+// 16.4 White-label hides official wpcy.com / wenpai.org links in both locked and unlocked states.
+remove_all_filters( 'wenpai_is_wp_china_yes_active' );
+add_filter( 'wenpai_is_wp_china_yes_active', function () { return false; } );
+add_filter(
+	'wenpai_plugin_display',
+	function ( $display, $slug ) {
+		if ( 'wpcaptcha' === $slug ) {
+			$display['whitelabel'] = true;
+			$display['hide_links'] = true;
+		}
+		return $display;
+	},
+	10,
+	2
+);
+$html_wl_ov  = render_tab( $admin, 'overview' );
+$html_wl_eng = render_tab( $admin, 'engines' );
+assert_true(
+	false === strpos( $html_wl_ov, 'wpcy.com' ) && false === strpos( $html_wl_ov, 'wenpai.org' ),
+	'A16.12 White-label Overview unlock_gate hides wpcy.com and wenpai.org links'
+);
+assert_true(
+	false === strpos( $html_wl_eng, 'wpcy.com' ) && false === strpos( $html_wl_eng, 'wenpai.org' ),
+	'A16.13 White-label Engines unlock_gate hides wpcy.com and wenpai.org links'
+);
+remove_all_filters( 'wenpai_is_wp_china_yes_active' );
+remove_all_filters( 'wenpai_plugin_display' );
+
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );
