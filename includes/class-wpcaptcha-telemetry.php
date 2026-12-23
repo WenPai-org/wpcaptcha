@@ -79,7 +79,7 @@ if ( ! class_exists( 'WPCaptcha_Telemetry', false ) ) {
 
 			\WenPai\PluginCore\Ecosystem\SuiteRegistrar::register( array(
 				'slug'              => 'wpcaptcha',
-				'name'              => '文派验证码',
+				'name'              => '文派验证',
 				'plugin_name'       => 'WPCaptcha',
 				'version'           => defined( 'WPCAPTCHA_VERSION' ) ? (string) WPCAPTCHA_VERSION : '1.0.2',
 				'homepage_url'      => 'https://wpcy.com/captcha',

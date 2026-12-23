@@ -20,7 +20,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 		const FRESH_TTL_SECONDS        = 3600;
 		const OFFLINE_GRACE_SECONDS    = 259200; // 72 hours.
 
-		const DEFAULT_BRAND        = '文派验证码';
+		const DEFAULT_BRAND        = '文派验证';
 		const DEFAULT_PLUGIN_NAME  = 'WPCaptcha';
 		const DEFAULT_SUBTITLE     = '登录、评论与表单多重验证码聚合防护';
 		const DEFAULT_HOMEPAGE_URL = 'https://wpcy.com/captcha';

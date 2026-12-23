@@ -1,4 +1,4 @@
-# 文派验证码（WPCaptcha）Forgejo CI 工程与套件门禁
+# 文派验证（WPCaptcha）Forgejo CI 工程与套件门禁
 name: wenpai-admin-ui 门禁
 
 on:

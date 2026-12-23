@@ -2,7 +2,7 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: 文派验证码 1.0.2\n"
+"Project-Id-Version: 文派验证 1.0.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/wpcaptcha\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -16,7 +16,7 @@ msgstr ""
 
 #. Plugin Name of the plugin
 #: wpcaptcha.php
-msgid "文派验证码"
+msgid "文派验证"
 msgstr ""
 
 #. Plugin URI of the plugin
@@ -26,7 +26,7 @@ msgstr ""
 
 #. Description of the plugin
 #: wpcaptcha.php
-msgid "文派验证码（WPCaptcha）：多源人机验证聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及熔断防锁死保护。"
+msgid "文派验证（WPCaptcha）：多源人机验证聚合盾，内置原生无言验证（零外部域名依赖），支持 Turnstile 与 reCAPTCHA.net 超时自动兜底及熔断防锁死保护。"
 msgstr ""
 
 #. Author of the plugin
