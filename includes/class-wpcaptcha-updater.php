@@ -157,7 +157,7 @@ if ( ! class_exists( 'WPCaptcha_Updater', false ) ) {
 				$display = apply_filters( 'wenpai_plugin_display', array(), 'wpcaptcha' );
 				if ( is_array( $display ) && ! empty( $display['brand'] ) && is_string( $display['brand'] ) ) {
 					$brand = trim( $display['brand'] );
-					if ( '' !== $brand && '文派验证码' !== $brand && 'WPCaptcha' !== $brand ) {
+					if ( '' !== $brand && '文派验证' !== $brand && 'WPCaptcha' !== $brand ) {
 						return $brand;
 					}
 				}

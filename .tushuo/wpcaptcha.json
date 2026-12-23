@@ -1,6 +1,6 @@
 {
   "name": "wpcaptcha",
-  "title": "文派验证码（WPCaptcha）快速上手与灾备防护教程",
+  "title": "文派验证（WPCaptcha）快速上手与灾备防护教程",
   "plugin": "wpcaptcha",
   "preset": "tutorial",
   "wpAdminPath": "options-general.php?page=wpcaptcha&tab=overview",
@@ -15,7 +15,7 @@
     {
       "name": "overview",
       "title": "查看验证码引擎运行状态与近 7 日核验统计",
-      "caption": "进入文派验证码概览页，可直观确认主引擎运行状态、主备双活节点、熔断防锁死策略与近 7 日核验吞吐。",
+      "caption": "进入文派验证概览页，可直观确认主引擎运行状态、主备双活节点、熔断防锁死策略与近 7 日核验吞吐。",
       "do": [
         {
           "waitFor": "#wpcaptcha-overview-metrics",

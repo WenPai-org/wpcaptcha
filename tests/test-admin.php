@@ -379,7 +379,7 @@ assert_true( 'settings_page_wpcaptcha' === $standalone_hook, 'A11.7 Restores sta
 // 12. L0 Contract 2: wenpai_plugin_display white-label brand, docs/help URLs, subtitle.
 update_option( WPCaptcha_Ecosystem::SITE_BINDING_OPTION, array() );
 $default_display = $plugin->ecosystem->get_display();
-assert_true( '文派验证码' === $default_display['brand'] && '文派验证码' === $default_display['name'], 'A12.1 Default display brand/name is 文派验证码' );
+assert_true( '文派验证' === $default_display['brand'] && '文派验证' === $default_display['name'], 'A12.1 Default display brand/name is 文派验证' );
 assert_true( false === $default_display['whitelabel'] && false === $default_display['hide_links'], 'A12.2 Default display has whitelabel=false' );
 assert_true( '' !== $default_display['docs_url'] && '' !== $default_display['subtitle'], 'A12.3 Default display exposes docs_url and subtitle' );
 

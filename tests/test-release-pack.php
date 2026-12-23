@@ -217,7 +217,7 @@ wpc_assert( false !== strpos( $readme_src, 'Tested up to: 7.2' ), 'readme.txt ha
 wpc_assert( false !== strpos( $readme_src, 'Requires PHP: 7.4' ), 'readme.txt has Requires PHP 7.4' );
 wpc_assert( false !== strpos( $readme_src, 'License: GPLv2 or later' ), 'readme.txt has License GPLv2 or later' );
 $main_php_src = file_exists( $root . '/wpcaptcha.php' ) ? (string) file_get_contents( $root . '/wpcaptcha.php' ) : '';
-wpc_assert( false !== strpos( $main_php_src, 'Plugin Name: 文派验证码' ), 'wpcaptcha.php has pure-Chinese Plugin Name header' );
+wpc_assert( false !== strpos( $main_php_src, 'Plugin Name: 文派验证' ), 'wpcaptcha.php has pure-Chinese Plugin Name header' );
 wpc_assert( false !== strpos( $main_php_src, 'Version: 1.0.2' ), 'wpcaptcha.php has Version 1.0.2 header' );
 wpc_assert( false !== strpos( $main_php_src, "define( 'WPCAPTCHA_VERSION', '1.0.2' );" ), 'wpcaptcha.php defines WPCAPTCHA_VERSION 1.0.2' );
 wpc_assert( version_compare( '1.0.2', '1.0.1', '>' ), 'Version 1.0.2 strictly increments 1.0.1' );
@@ -266,7 +266,7 @@ foreach ( $interop_tokens as $token ) {
 $pot_file = $root . '/languages/wpcaptcha.pot';
 $pot_src  = file_exists( $pot_file ) ? (string) file_get_contents( $pot_file ) : '';
 
-wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: 文派验证码 1.0.2' ), 'POT has Project-Id-Version: 文派验证码 1.0.2 header' );
+wpc_assert( false !== strpos( $pot_src, 'Project-Id-Version: 文派验证 1.0.2' ), 'POT has Project-Id-Version: 文派验证 1.0.2 header' );
 wpc_assert( false === strpos( $pot_src, 'gapp-' ), 'POT Report-Msgid-Bugs-To does not leak worktree task directory name' );
 wpc_assert( false !== strpos( $pot_src, 'Content-Type: text/plain; charset=UTF-8' ), 'POT has UTF-8 Content-Type header' );
 wpc_assert( false !== strpos( $pot_src, 'X-Domain: wpcaptcha' ), 'POT declares X-Domain: wpcaptcha' );

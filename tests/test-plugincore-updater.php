@@ -177,7 +177,7 @@ $transport    = static function ( string $url, array $args ) use ( &$captured_ur
 		'response' => array( 'code' => 200 ),
 		'body'     => json_encode(
 			array(
-				'name'    => '文派验证码',
+				'name'    => '文派验证',
 				'slug'    => 'wpcaptcha',
 				'version' => '1.0.3',
 			)

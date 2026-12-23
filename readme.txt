@@ -1,4 +1,4 @@
-=== 文派验证码 (WPCaptcha) ===
+=== 文派验证 (WPCaptcha) ===
 Contributors: wenpai
 Tags: captcha, anti-spam, wordyeah, turnstile, recaptcha
 Requires at least: 6.2
@@ -12,7 +12,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 == Description ==
 
-**文派验证码（WPCaptcha）** 是面向 WordPress 站点的多重验证码聚合防护插件，专为中国大陆与全球混合访问场景设计，在兼顾高拦截率的同时彻底避免验证码服务不可达导致的登录与表单锁死问题。
+**文派验证（WPCaptcha）** 是面向 WordPress 站点的多重验证码聚合防护插件，专为中国大陆与全球混合访问场景设计，在兼顾高拦截率的同时彻底避免验证码服务不可达导致的登录与表单锁死问题。
 
 **WPCaptcha** is a multi-engine WordPress captcha shield built for both China mainland and global traffic. It combines native WordYeah PoW verification with automatic client fallback, server circuit breaking, and Fail-Open L1 protection so legitimate users are never locked out.
 
@@ -34,7 +34,7 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 == Installation ==
 
 1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.2.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
-2. 进入「文派验证码」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
+2. 进入「文派验证」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
 3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
 4. 在「诊断与日志」标签页点击「立即探测节点」，确认主备节点连通性正常。
 
@@ -62,7 +62,7 @@ WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在�
 == Changelog ==
 
 = 1.0.2 =
-* Upgraded bundled dual-kernel `wenpai-admin-ui` (v0.16.1) and `wenpai-plugin-core` (v0.1.0), aligned pure-Chinese plugin header (`文派验证码`), and wired `WPCaptcha_Updater` (`UpdaterClient`) and `WPCaptcha_Eco_Guard` (`EcoServiceGuard`).
+* Upgraded bundled dual-kernel `wenpai-admin-ui` (v0.16.1) and `wenpai-plugin-core` (v0.1.0), aligned pure-Chinese plugin header (`文派验证`), and wired `WPCaptcha_Updater` (`UpdaterClient`) and `WPCaptcha_Eco_Guard` (`EcoServiceGuard`).
 * Registered the `wenpai` category for WordPress 6.9+ Core Abilities API compatibility.
 * Refined admin console engine URL inputs, circuit breaker reset controls, and help links.
 * Added whitelist candidate packaging gates and refreshed `languages/wpcaptcha.pot` for v1.0.2.
