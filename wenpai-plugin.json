@@ -33,5 +33,10 @@
     "includes",
     "languages",
     "lib"
-  ]
+  ],
+  "visual": {
+    "store_assets_dir": ".wordpress-org",
+    "accent": "#3A9679",
+    "archetype": "shield-slider-verification"
+  }
 }
