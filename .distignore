@@ -11,3 +11,7 @@ AGENTS.md
 CHANGELOG.md
 SECURITY.md
 wenpai-plugin.json
+
+# WordPress.org & repository visual assets (never ship in plugin ZIP)
+.wordpress-org
+.wordpress-org/
