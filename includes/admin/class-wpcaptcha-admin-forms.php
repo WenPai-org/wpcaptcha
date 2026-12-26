@@ -16,8 +16,10 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 		public static function render( WPCaptcha_Admin $admin ) {
 			$settings = $admin->get_options()->get_all();
 			$enabled  = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] ) ? $settings['enabled_forms'] : array();
+			$locked   = self::is_forms_locked();
+			$badge    = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( 'enabled_forms' ) : '';
 
-			Wenpai_Admin_Shell::page_head( '表单防护', '选择需要开启人机核验的表单入口。' );
+			Wenpai_Admin_Shell::page_head( '表单防护' );
 			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				WPCaptcha_Multisite_UI::render_scope_banner( false, array( 'enabled_forms' ) );
 			}
@@ -27,18 +29,29 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 				wp_nonce_field( 'wpcaptcha_save_forms', '_wpnonce' );
 			}
 
-			self::render_core_forms_card( $enabled );
-			self::render_third_party_card( $enabled );
+			self::render_core_forms_card( $enabled, $locked, $badge );
+			self::render_third_party_card( $enabled, $locked );
 
 			Wenpai_Admin_UI::savebar( array( 'message' => '表单防护开关已更改', 'submit_label' => '保存设置' ) );
 			echo '</form>';
 		}
 
-		private static function render_core_forms_card( array $enabled ) {
+		private static function is_forms_locked() {
+			if ( ! ( function_exists( 'is_multisite' ) && is_multisite() ) ) {
+				return false;
+			}
+			if ( function_exists( 'is_network_admin' ) && is_network_admin() ) {
+				return false;
+			}
+			return class_exists( 'WPCaptcha_Multisite_Store', false ) && WPCaptcha_Multisite_Store::is_key_locked( 'enabled_forms' );
+		}
+
+		private static function render_core_forms_card( array $enabled, $locked = false, $badge = '' ) {
 			Wenpai_Admin_UI::card_open( array(
-				'title' => 'WordPress 核心表单',
-				'icon'  => 'shield-check',
-				'state' => 'ok',
+				'title'      => 'WordPress 核心表单',
+				'icon'       => 'shield-check',
+				'state'      => 'ok',
+				'extra_html' => $badge,
 			) );
 			$core_forms = array(
 				array( 'key' => 'login', 'title' => '登录表单', 'tip' => '保护后台与前台登录入口，拦截暴力撞库尝试。' ),
@@ -55,13 +68,13 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 					'title'        => $item['title'],
 					'title_id'     => $fid . '-t',
 					'tip'          => $item['tip'],
-					'control_html' => self::switch_control_html( $item['key'], $fid, $checked ),
+					'control_html' => self::switch_control_html( $item['key'], $fid, $checked, $locked ),
 				) );
 			}
 			Wenpai_Admin_UI::card_close();
 		}
 
-		private static function render_third_party_card( array $enabled ) {
+		private static function render_third_party_card( array $enabled, $locked = false ) {
 			$detected = self::detect_third_party_plugins();
 			Wenpai_Admin_UI::card_open( array(
 				'title' => '电商与第三方表单插件',
@@ -85,13 +98,12 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 					'title_id'     => $fid . '-t',
 					'tip'          => $item['tip'],
 					'pill'         => array( 'text' => $active ? '已激活' : '未安装', 'state' => $active ? 'ok' : 'mute' ),
-					'control_html' => self::switch_control_html( $key, $fid, $checked ),
+					'control_html' => self::switch_control_html( $key, $fid, $checked, $locked ),
 				) );
 			}
 			Wenpai_Admin_UI::card_foot( array(
-				'start'   => true,
-				'meta'    => '保存后即时生效，未安装的第三方插件可预先保留开关状态。',
-				'actions' => array( array( 'label' => '保存表单防护', 'type' => 'submit', 'variant' => 'primary' ) ),
+				'start' => true,
+				'meta'  => '保存后生效，未安装的第三方插件可预先保留开关状态。',
 			) );
 			Wenpai_Admin_UI::card_close();
 		}
@@ -105,19 +117,20 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 			);
 		}
 
-		private static function switch_control_html( $key, $fid, $checked ) {
+		private static function switch_control_html( $key, $fid, $checked, $disabled = false ) {
 			$name = 'forms[' . $key . ']';
 			if ( class_exists( 'Wenpai_Admin_Settings', false ) ) {
 				return Wenpai_Admin_Settings::switch_html( array(
 					'id'         => $fid,
 					'name'       => $name,
 					'checked'    => (bool) $checked,
+					'disabled'   => (bool) $disabled,
 					'on'         => '已开启',
 					'off'        => '已关闭',
 					'labelledby' => $fid . '-t',
 				) );
 			}
-			return '<input type="checkbox" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . '>';
+			return '<input type="checkbox" id="' . esc_attr( $fid ) . '" name="' . esc_attr( $name ) . '" value="1"' . ( $checked ? ' checked' : '' ) . ( $disabled ? ' disabled="disabled"' : '' ) . '>';
 		}
 	}
 }

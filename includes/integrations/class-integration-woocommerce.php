@@ -236,7 +236,8 @@ class WPCaptcha_Integration_WooCommerce {
 		}
 
 		if ( function_exists( 'wc_add_notice' ) ) {
-			wc_add_notice( $this->manager->get_error_message( $check ), 'error' );
+			$notice_text = $this->manager->get_error_message( $check );
+			wc_add_notice( $notice_text, 'error' );
 		}
 	}
 }

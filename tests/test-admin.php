@@ -492,10 +492,11 @@ assert_true( false === strpos( $html_help, $diag_wy_site ) && false === strpos( 
 assert_true( false === strpos( $html_help, 'class="wenpai-help__step">' ), 'A15.6 Help tab renders clean dotless disclosure steps with zero legacy numbered blue circles' );
 
 $html_engines = render_tab( $admin, 'engines' );
-assert_true( false !== strpos( $html_engines, 'wpcaptcha-row--input' ) && false !== strpos( $html_engines, 'wpcaptcha-input--wide' ), 'A15.7 Engines tab applies wide input row classes so endpoint URLs are not truncated' );
+assert_true( false !== strpos( $html_engines, 'class="field' ) && false !== strpos( $html_engines, 'field-ctl' ) && false !== strpos( $html_engines, 'data-wenpai-depends-on="primary_engine"' ), 'A15.7 Engines tab uses canonical kit .field/.field-ctl rows and data-wenpai-depends-on' );
 
 $html_tools_ui = render_tab( $admin, 'tools' );
 assert_true( false !== strpos( $html_tools_ui, 'wenpai-tool-card--reset' ) && false === strpos( $html_tools_ui, 'card-foot start"><button type="submit" class="btn btn-danger"' ), 'A15.8 Tools tab renders circuit reset card with standard kit danger confirm-gate layout' );
+assert_true( false !== strpos( $html_tools_ui, 'wpcaptcha_reset_settings_gate' ), 'A15.9 Tools Reset requires confirmation gate()' );
 
 // 16. Wave-7 S2 native unlock_gate() + server-side wp-china-yes guard.
 remove_all_filters( 'wenpai_is_wp-china-yes_active' );

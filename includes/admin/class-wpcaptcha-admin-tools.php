@@ -51,7 +51,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 		}
 
 		public static function render( WPCaptcha_Admin $admin ) {
-			Wenpai_Admin_Shell::page_head( '诊断与日志', '检测双节点连通性、复位熔断器，或通过 WP-CLI 排障与导出脱敏配置。' );
+			Wenpai_Admin_Shell::page_head( '诊断日志', '检测节点连通性、复位熔断器并导出配置。' );
 			echo '<div class="wenpai-stack">';
 			self::render_probe_card( $admin );
 			self::render_circuit_and_cli_grid( $admin );
@@ -89,8 +89,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 
 			Wenpai_Admin_UI::card_open( array(
 				'title' => '实时节点连通性测试',
-				'sub'   => '从当前服务器向主备健康接口发起只读探测（3 秒超时），返回实时 HTTP 状态与耗时。',
-				'icon'  => 'refresh',
+								'icon'  => 'refresh',
 				'state' => is_array( $probe ) ? ( ! empty( $probe['all_ok'] ) ? 'ok' : 'warn' ) : '',
 			) );
 			Wenpai_Admin_UI::status_list( array( 'items' => $items ) );
@@ -103,7 +102,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			Wenpai_Admin_UI::card_foot( array(
 				'start'   => true,
 				'meta'    => $meta,
-				'actions' => array( array( 'label' => '立即探测节点', 'type' => 'submit', 'variant' => 'primary' ) ),
+				'actions' => array( array( 'label' => '探测节点', 'type' => 'submit', 'variant' => 'primary' ) ),
 			) );
 			echo '</form>';
 			Wenpai_Admin_UI::card_close();
@@ -135,8 +134,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			echo '<div class="wenpai-grid-2">';
 			Wenpai_Admin_UI::card_open( array(
 				'title' => '熔断器状态与重置',
-				'sub'   => '清理服务端熔断计数，立即恢复主节点路由。',
-				'icon'  => 'refresh',
+								'icon'  => 'refresh',
 				'state' => $any_open ? 'bad' : 'ok',
 				'class' => 'wenpai-tool-card wenpai-tool-card--reset',
 			) );
@@ -157,7 +155,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			Wenpai_Admin_UI::card_foot( array(
 				'actions' => array(
 					array(
-						'label'      => '重置熔断器',
+						'label'      => '重置熔断',
 						'type'       => 'submit',
 						'variant'    => 'danger',
 						'need_apply' => true,
@@ -173,8 +171,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 
 			Wenpai_Admin_UI::card_open( array(
 				'title' => 'WP-CLI 命令参考',
-				'sub'   => '在服务器终端快速查看脱敏状态、执行体检或重置熔断器。',
-				'icon'  => 'tools',
+								'icon'  => 'tools',
 			) );
 			Wenpai_Admin_UI::code_block( array(
 				'lang' => 'bash',
@@ -187,17 +184,21 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 
 		private static function render_export_reset_card() {
 			Wenpai_Admin_UI::card_open( array(
-				'title' => '配置迁移与恢复默认',
-				'sub'   => '导出脱敏后的 JSON 配置（不包含任何 Secret 明文），或恢复出厂默认值。',
+				'title' => '配置导出与恢复默认',
 				'icon'  => 'download',
+				'class' => 'wenpai-tool-card',
 			) );
-			echo '<div class="wenpai-row">';
 			echo '<form method="post" action="">';
 			echo '<input type="hidden" name="wpcaptcha_action" value="wpcaptcha_export_settings">';
 			if ( function_exists( 'wp_nonce_field' ) ) {
 				wp_nonce_field( 'wpcaptcha_export_settings', '_wpnonce' );
 			}
-			Wenpai_Admin_UI::button( array( 'label' => '导出脱敏 JSON 配置', 'type' => 'submit', 'variant' => 'secondary' ) );
+			Wenpai_Admin_UI::row( array(
+				'icon'         => 'download',
+				'title'        => '导出脱敏配置',
+				'desc'         => '导出 JSON 配置快照，不含任何服务端密钥明文。',
+				'control_html' => Wenpai_Admin_UI::button_html( array( 'label' => '导出配置', 'type' => 'submit', 'variant' => 'secondary' ) ),
+			) );
 			echo '</form>';
 
 			echo '<form method="post" action="">';
@@ -205,14 +206,27 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			if ( function_exists( 'wp_nonce_field' ) ) {
 				wp_nonce_field( 'wpcaptcha_reset_settings', '_wpnonce' );
 			}
-			Wenpai_Admin_UI::button( array(
-				'label'   => '恢复默认设置',
-				'type'    => 'submit',
-				'variant' => 'danger',
-				'attrs'   => WPCaptcha_Admin::confirm_attrs_array( '恢复默认将重置主引擎、兜底策略、密钥与所有表单防护开关，此操作不可撤销。', array( 'title' => '恢复默认设置', 'ok_label' => '确认恢复' ) ),
+			Wenpai_Admin_UI::gate( array(
+				'name'    => 'wpcaptcha_reset_settings_gate',
+				'label'   => '确认清空已保存的密钥、引擎与表单防护开关并恢复默认',
+				'text_id' => 'wpcaptcha-reset-gate-text',
+				'note'    => '此操作将清除全部已保存密钥，建议先导出配置备份。',
+			) );
+			Wenpai_Admin_UI::card_foot( array(
+				'actions' => array(
+					array(
+						'label'      => '恢复默认',
+						'type'       => 'submit',
+						'variant'    => 'danger',
+						'need_apply' => true,
+						'attrs'      => array_merge(
+							array( 'aria-describedby' => 'wpcaptcha-reset-gate-text' ),
+							WPCaptcha_Admin::confirm_attrs_array( '恢复默认将重置主引擎、兜底策略、密钥与所有表单防护开关，此操作不可撤销。', array( 'title' => '恢复默认设置', 'ok_label' => '确认恢复' ) )
+						),
+					),
+				),
 			) );
 			echo '</form>';
-			echo '</div>';
 			Wenpai_Admin_UI::card_close();
 		}
 	}

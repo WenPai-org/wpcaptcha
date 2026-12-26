@@ -328,7 +328,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 
 			return array(
 				'title'     => '环境与支持信息',
-				'desc'      => '提交问题排查时可一键复制以下脱敏摘要',
+				'desc'      => '提交问题排查时可复制以下脱敏摘要',
 				'meta'      => sprintf( '%1$s %2$s · PHP %3$s', $display['plugin_name'], $snap['version'], $snap['php_version'] ),
 				'icon'      => 'info',
 				'items'     => $items,

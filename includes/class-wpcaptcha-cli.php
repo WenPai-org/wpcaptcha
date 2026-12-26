@@ -478,10 +478,12 @@ if ( ! class_exists( 'WPCaptcha_CLI' ) ) {
 					}
 
 					if ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) {
+						$raw_err  = $resp->get_error_message();
+						$safe_err = class_exists( 'WPCaptcha_Admin_Tools', false ) ? WPCaptcha_Admin_Tools::human_transport_error( $raw_err, $timeout ) : 'network_error';
 						$checks[] = array(
 							'name'   => 'endpoint_probe',
 							'status' => 'warn',
-							'detail' => sprintf( '%s unreachable (%s).', $url, $resp->get_error_message() ),
+							'detail' => sprintf( '%s unreachable (%s).', $url, $safe_err ),
 						);
 						$overall  = 'warn';
 					} else {

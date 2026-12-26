@@ -158,9 +158,9 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			};
 			return array(
 				array( 'id' => 'overview', 'label' => '概览', 'url' => $this->get_tab_url( 'overview' ), 'icon_html' => $ico( 'overview' ) ),
-				array( 'id' => 'engines', 'label' => '引擎与灾备', 'url' => $this->get_tab_url( 'engines' ), 'icon_html' => $ico( 'server' ) ),
+				array( 'id' => 'engines', 'label' => '验证引擎', 'url' => $this->get_tab_url( 'engines' ), 'icon_html' => $ico( 'server' ) ),
 				array( 'id' => 'forms', 'label' => '表单防护', 'url' => $this->get_tab_url( 'forms' ), 'icon_html' => $ico( 'shield-check' ) ),
-				array( 'id' => 'tools', 'label' => '诊断与日志', 'url' => $this->get_tab_url( 'tools' ), 'icon_html' => $ico( 'tools' ) ),
+				array( 'id' => 'tools', 'label' => '诊断日志', 'url' => $this->get_tab_url( 'tools' ), 'icon_html' => $ico( 'tools' ) ),
 			);
 		}
 
@@ -297,7 +297,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 
 		private function dispatch_action( $action, array $data ) {
 			if ( 'wpcaptcha_save_engines' === $action ) {
-				return array( 'ok' => true, 'level' => 'ok', 'message' => '引擎与灾备设置已保存。', 'redirect_tab' => 'engines', 'settings' => $this->save_engines_settings( $data ) );
+				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证引擎设置已保存。', 'redirect_tab' => 'engines', 'settings' => $this->save_engines_settings( $data ) );
 			}
 			if ( 'wpcaptcha_save_forms' === $action ) {
 				return array( 'ok' => true, 'level' => 'ok', 'message' => '表单防护开关已保存。', 'redirect_tab' => 'forms', 'settings' => $this->save_forms_settings( $data ) );
@@ -427,7 +427,8 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			$all_ok  = true;
 			foreach ( $targets as $target ) {
 				$start = microtime( true );
-				$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => $timeout ) ) : null;
+				// wenpai-lint-disable-next-line no-sync-http-on-render -- POST-only node probe invoked from handle_post_actions().
+					$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => $timeout ) ) : null;
 				$ms    = (int) round( ( microtime( true ) - $start ) * 1000 );
 				if ( null === $resp || ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) ) {
 					$raw_err = is_object( $resp ) && method_exists( $resp, 'get_error_message' ) ? (string) $resp->get_error_message() : '';

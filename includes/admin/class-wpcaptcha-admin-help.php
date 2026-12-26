@@ -24,7 +24,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 			$display    = $ecosystem->get_display();
 			$whitelabel = ! empty( $display['whitelabel'] );
 
-			Wenpai_Admin_Shell::page_head( '帮助与支持', '查阅配置步骤、灾备机制说明、脱敏环境信息与配套插件。' );
+			Wenpai_Admin_Shell::page_head( '帮助与支持', '查阅配置步骤、灾备说明与脱敏环境信息。' );
 
 			$quick_links = array(
 				array(
@@ -47,7 +47,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'icon'     => 'external',
 					'title'    => '在线文档',
 					'desc'     => '查看完整接入说明、表单集成与接口参考',
-					'href'     => $docs_url,
+					'href'     => method_exists( 'Wenpai_Admin_UI', 'outbound_url' ) && WPCaptcha_Ecosystem::DEFAULT_DOCS_URL === $docs_url ? Wenpai_Admin_UI::outbound_url( $docs_url, WPCaptcha_Admin::PAGE_SLUG, 'help' ) : $docs_url,
 					'target'   => '_blank',
 					'official' => WPCaptcha_Ecosystem::DEFAULT_DOCS_URL === $docs_url,
 				);
@@ -70,7 +70,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'steps' => array(
 						array(
 							'title' => '选择主验证引擎并填写密钥',
-							'body'  => '在「引擎与灾备」中填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
+							'body'  => '在「验证引擎」中填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
 						),
 						array(
 							'title' => '开启需要防护的表单入口',
@@ -78,7 +78,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 						),
 						array(
 							'title' => '验证服务器节点连通性',
-							'body'  => '在「诊断与日志」中点击「立即探测节点」，确认当前服务器到核验接口响应正常。',
+							'body'  => '在「诊断日志」中点击「探测节点」，确认当前服务器到核验接口响应正常。',
 						),
 					),
 				),

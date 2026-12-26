@@ -162,6 +162,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Recaptcha' ) ) {
 				$body['remoteip'] = $context['remote_ip'];
 			}
 
+			// wenpai-lint-disable-next-line no-sync-http-on-render -- Server-side POST token verification, not an admin GET render path.
 			$response = wp_remote_post(
 				$verify_url,
 				array(
