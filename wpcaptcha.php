@@ -160,7 +160,14 @@ if ( ! class_exists( 'WPCaptcha_Plugin' ) ) {
 			$this->load_optional_modules();
 
 			if ( function_exists( 'load_plugin_textdomain' ) && function_exists( 'plugin_basename' ) ) {
-				load_plugin_textdomain( 'wpcaptcha', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+				$load_i18n = static function () {
+					load_plugin_textdomain( 'wpcaptcha', false, dirname( plugin_basename( __FILE__ ) ) . '/languages' );
+				};
+				if ( function_exists( 'add_action' ) && ( ! function_exists( 'did_action' ) || ! did_action( 'init' ) ) ) {
+					add_action( 'init', $load_i18n, 1 );
+				} else {
+					$load_i18n();
+				}
 			}
 
 			if ( class_exists( 'WPCaptcha_Integration_Manager' ) ) {

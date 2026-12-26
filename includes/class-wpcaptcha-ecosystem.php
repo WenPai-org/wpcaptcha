@@ -591,7 +591,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 			return array(
 				'active' => $active,
 				'notice' => $active
-					? 'Detected sibling wordyeah-captcha plugin active; WPCaptcha runs in non-colliding mode.'
+					? '检测到已启用独立无言验证插件，当前以无冲突兼容模式运行。'
 					: '',
 			);
 		}

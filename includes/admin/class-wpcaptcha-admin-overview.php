@@ -19,7 +19,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			$ecosystem      = $admin->get_ecosystem();
 			$open_circuits  = self::collect_open_circuits( $engine_manager->get_circuit_status() );
 
-			Wenpai_Admin_Shell::page_head( '概览', '查看当前人机核验状态、双节点健康、近 7 日核验摘要与文派生态联动。' );
+			Wenpai_Admin_Shell::page_head( '概览', '查看当前人机核验状态、节点健康与近 7 日核验摘要。' );
 			echo '<div class="wenpai-stack">';
 			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				WPCaptcha_Multisite_UI::render_scope_banner( false );
@@ -51,13 +51,15 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 
 			Wenpai_Admin_UI::card_open();
 			Wenpai_Admin_UI::section_title( array( 'title' => '异常与熔断详情' ) );
+			$timeout = max( 1, (int) ( $settings['server_timeout_sec'] ?? 3 ) );
 			foreach ( $open_circuits as $id => $cb ) {
-				$reason = '' !== $cb['last_error'] ? $cb['last_error'] : 'upstream_timeout';
+				$raw_reason = '' !== $cb['last_error'] ? (string) $cb['last_error'] : 'upstream_timeout';
+				$reason     = WPCaptcha_Admin_Tools::human_transport_error( $raw_reason, $timeout );
 				Wenpai_Admin_UI::row( array(
 					'icon'  => 'server',
 					'state' => 'bad',
 					'title' => '熔断引擎：' . self::engine_label( $id ),
-					'desc'  => sprintf( '连续失败 %d 次（原因：%s），冷却剩余 %d 秒。', (int) $cb['consecutive_failures'], $reason, (int) $cb['cooldown_remaining_s'] ),
+					'desc'  => sprintf( '连续失败 %d 次（%s），冷却剩余 %d 秒。', (int) $cb['consecutive_failures'], $reason, (int) $cb['cooldown_remaining_s'] ),
 					'pill'  => array( 'text' => '熔断冷却中', 'state' => 'bad' ),
 				) );
 			}
@@ -65,10 +67,11 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			Wenpai_Admin_UI::row( array(
 				'icon'  => 'shield-check',
 				'state' => $failopen_on ? 'warn' : 'bad',
-				'title' => 'L1 Fail-Open 应急放行',
+				'title' => '应急放行保护',
+				'tip'   => '上游熔断期间启用本地蜜罐、提交计时与 Nonce 校验，在拦截机器人的同时保障正常访客登录与下单。',
 				'desc'  => $failopen_on
-					? sprintf( '应急放行已开启，累计放行 %d 次正常访客提交，保障登录与下单不中断。', $engine_manager->get_failopen_count() )
-					: '当前为 Fail-Closed 严格模式，上游熔断期间请求将被拦截。',
+					? sprintf( '已开启应急放行，累计保障 %d 次正常访客提交。', $engine_manager->get_failopen_count() )
+					: '当前为严格拦截模式，上游熔断期间请求将被拦截。',
 				'pill'  => array( 'text' => $failopen_on ? '生效中' : '已关闭', 'state' => $failopen_on ? 'warn' : 'bad' ),
 			) );
 			Wenpai_Admin_UI::card_foot( array(
@@ -87,16 +90,22 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			Wenpai_Admin_UI::empty_state( array(
 				'icon'   => 'shield-check',
 				'text'   => '尚未配置验证码站点密钥',
-				'meta'   => '前往「引擎与灾备」填写无言验证或第三方引擎 Sitekey 与 Secret 后，即可开始保护 WordPress 表单。',
-				'action' => array( 'label' => '前往引擎与灾备配置', 'variant' => 'primary', 'href' => $admin->get_tab_url( 'engines' ) ),
+				'meta'   => '前往「引擎与灾备」填写站点公钥与服务端密钥，即可保护 WordPress 表单。',
+				'action' => array( 'label' => '前往引擎与灾备', 'variant' => 'primary', 'href' => $admin->get_tab_url( 'engines' ) ),
 			) );
 			Wenpai_Admin_UI::card_close();
 
-			$binding = $ecosystem->get_site_binding();
+			$binding       = $ecosystem->get_site_binding();
+			$white_labeled = $ecosystem->is_white_labeled();
+			$bound_title   = $white_labeled ? '已检测到站点身份绑定' : '已检测到文派叶子站点绑定';
+			$bound_desc    = $white_labeled
+				? '站点已接入身份绑定，配置好验证密钥后即可一键覆盖核心与第三方表单。'
+				: '站点已接入文派生态，配置好无言验证密钥后即可一键覆盖核心与第三方表单。';
+
 			Wenpai_Admin_UI::next( array(
 				'icon'    => 'plug',
-				'title'   => $binding['bound'] ? '已检测到 wp-china-yes 站点绑定' : '下一步：选择需要防护的表单入口',
-				'desc'    => $binding['bound'] ? '站点已接入文派生态，配置好无言密钥后即可一键覆盖核心与第三方表单。' : '可按需开启登录、注册、找回密码、评论及 WooCommerce 等表单防护。',
+				'title'   => $binding['bound'] ? $bound_title : '下一步：选择需要防护的表单入口',
+				'desc'    => $binding['bound'] ? $bound_desc : '按需开启登录、注册、找回密码、评论及 WooCommerce 等表单防护。',
 				'actions' => array( array( 'label' => '查看表单防护', 'href' => $admin->get_tab_url( 'forms' ), 'variant' => 'secondary' ) ),
 			) );
 		}
@@ -113,7 +122,10 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 				'icon_html' => WPCaptcha_Admin::brand_mark_svg(),
 				'state'     => 'ok',
 				'title'     => '当前主引擎：' . self::engine_label( $primary ),
-				'desc'      => 'wordyeah' === $primary ? '原生推荐引擎，国内直连加载，无需额外配置外部代理。' : '外部主引擎运行中，客户端 3.5 秒超时可自动兜底至无言验证。',
+				'tip'       => 'wordyeah' === $primary
+					? '无言验证国内直连加载，无需额外外部代理，内置主备双节点容灾。'
+					: '当外部引擎脚本加载超过 3.5 秒时，客户端自动降级至无言验证，防止表单卡死。',
+				'desc'      => 'wordyeah' === $primary ? '国内直连加载，支持主备双节点自动切换。' : '外部主引擎运行中，支持 3.5 秒超时自动兜底。',
 				'pill'      => array( 'text' => '运行中', 'state' => 'ok' ),
 			) );
 			Wenpai_Admin_UI::row( array(
@@ -126,16 +138,17 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			) );
 			Wenpai_Admin_UI::row( array(
 				'icon'  => 'shield-check',
-				'state' => $failopen_on ? 'ok' : 'warn',
-				'title' => '熔断器与应急放行',
-				'desc'  => sprintf( '服务端 %d 秒超时熔断（阈值 %d 次 / 冷却 %d 秒） · L1 Fail-Open %s。', (int) $settings['server_timeout_sec'], (int) $settings['circuit_breaker_threshold'], (int) $settings['circuit_breaker_cooldown_sec'], $failopen_on ? '已开启' : '已关闭' ),
+				'state' => $failopen_on ? 'ok' : 'mute',
+				'title' => '熔断与应急放行',
+				'tip'   => sprintf( '服务端 %d 秒超时熔断（连续失败 %d 次触发，冷却 %d 秒）；开启应急放行后在熔断期间由本地蜜罐与计时校验兜底。', (int) $settings['server_timeout_sec'], (int) $settings['circuit_breaker_threshold'], (int) $settings['circuit_breaker_cooldown_sec'] ),
+				'desc'  => sprintf( '熔断阈值 %d 次 / 冷却 %d 秒 · 应急放行%s。', (int) $settings['circuit_breaker_threshold'], (int) $settings['circuit_breaker_cooldown_sec'], $failopen_on ? '已开启' : '已关闭' ),
 				'pill'  => array( 'text' => '熔断关闭', 'state' => 'ok' ),
 			) );
 			Wenpai_Admin_UI::card_foot( array(
 				'start'   => true,
-				'meta'    => '主引擎、兜底阈值与密钥在「引擎与灾备」中配置。',
+				'meta'    => '主引擎、兜底策略与密钥可在「引擎与灾备」中调整。',
 				'actions' => array(
-					array( 'label' => '引擎与灾备', 'href' => $admin->get_tab_url( 'engines' ) ),
+					array( 'label' => '引擎与灾备', 'href' => $admin->get_tab_url( 'engines' ), 'variant' => 'ghost' ),
 					array( 'label' => '诊断与日志', 'href' => $admin->get_tab_url( 'tools' ), 'variant' => 'ghost' ),
 				),
 			) );
@@ -157,7 +170,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 					array( 'label' => '核验通过', 'value' => number_format( $totals['verified'] ), 'unit' => '次' ),
 					array( 'label' => '拦截次数', 'value' => number_format( $totals['blocked'] ), 'unit' => '次' ),
 					array( 'label' => '自动兜底', 'value' => number_format( $totals['fallback_triggered'] ), 'unit' => '次' ),
-					array( 'label' => 'Fail-Open 放行', 'value' => number_format( $totals['failopen_passed'] ), 'unit' => '次' ),
+					array( 'label' => '应急放行', 'value' => number_format( $totals['failopen_passed'] ), 'unit' => '次' ),
 				),
 			) );
 			Wenpai_Admin_UI::card_close();
@@ -168,38 +181,53 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			$binding       = $summary['site_binding'];
 			$sibling       = $summary['sibling_plugin'];
 			$white_labeled = ! empty( $summary['white_labeled'] );
-			$tier_map      = array( 'free' => '开源免费版', 'pro' => '专业版 (Pro)', 'agency' => '代理商版 (Agency)' );
+			$tier_map      = array( 'free' => '开源免费版', 'pro' => '专业版', 'agency' => '代理商版' );
 			$tier_key      = isset( $summary['entitlement']['tier'] ) ? (string) $summary['entitlement']['tier'] : 'free';
 			$tier_label    = isset( $tier_map[ $tier_key ] ) ? $tier_map[ $tier_key ] : $tier_key;
 
 			Wenpai_Admin_UI::card_open( array( 'attrs' => array( 'id' => 'wpcaptcha-overview-ecosystem' ) ) );
-			Wenpai_Admin_UI::section_title( array( 'title' => $white_labeled ? '运行授权与兼容检测' : '文派生态联动' ) );
-			$binding_desc = ! empty( $binding['bound'] )
-				? '已共享 wenpai_site_binding 站点身份（Site ID: ' . ( '' !== $binding['site_id'] ? $binding['site_id'] : '已绑定' ) . '），支持文派通行证免密签发无言验证凭证与全套白标继承。'
-				: '启用文派叶子后自动共享站点通行证身份，免密签发无言验证凭证并继承全套白标策略；手动填写密钥与表单防护始终免费可用。';
+			Wenpai_Admin_UI::section_title( array( 'title' => $white_labeled ? '运行兼容与联动' : '生态联动' ) );
+
+			if ( $white_labeled ) {
+				$feature_title = '站点通行证免密签发与品牌白标';
+				$binding_desc  = ! empty( $binding['bound'] )
+					? '已共享站点身份绑定，支持免密签发验证凭证与品牌白标继承。'
+					: '核心人机核验与表单防护独立免费运行。';
+			} else {
+				$feature_title = '文派叶子 · 通行证免密签发与全套白标';
+				$binding_desc  = ! empty( $binding['bound'] )
+					? '已共享文派叶子站点绑定，支持免密签发无言验证凭证与全套白标继承。'
+					: '启用文派叶子后自动共享站点通行证，免密签发无言验证凭证并继承全套白标；手动配置密钥始终免费。';
+			}
+
 			Wenpai_Admin_UI::unlock_gate( array(
-				'requires_plugin' => 'wp-china-yes',
-				'feature_title'   => '文派通行证免密签发与全套白标',
-				'feature_desc'    => $binding_desc,
-				'whitelabel'      => $white_labeled,
+				'requires_plugin'     => 'wp-china-yes',
+				'feature_title'       => $feature_title,
+				'feature_desc'        => $binding_desc,
+				'active_status_label' => '已联动',
+				'whitelabel'          => $white_labeled,
 			) );
-			Wenpai_Admin_UI::row( array(
-				'icon'        => 'link',
-				'state'       => 'ok',
-				'title'       => $white_labeled ? '当前授权级别' : 'license.wenpai.net 授权级别',
-				'desc'        => $white_labeled
-					? '当前级别：' . $tier_label . '（离线安全，永不阻断核心验证）。'
-					: 'https://license.wenpai.net · 当前级别：' . $tier_label . '（离线安全，永不阻断核心验证）。',
-				'desc_is_url' => ! $white_labeled,
-				'pill'        => array( 'text' => $tier_label, 'state' => 'ok' ),
-			) );
-			Wenpai_Admin_UI::row( array(
-				'icon'  => 'shield-check',
-				'state' => ! empty( $sibling['active'] ) ? 'warn' : 'ok',
-				'title' => 'wordyeah-captcha 同源插件检测',
-				'desc'  => ! empty( $sibling['active'] ) ? '检测到已启用独立 wordyeah-captcha 插件，当前以无冲突共存模式运行。' : '未检测到冲突插件，由当前插件统一接管核验路由。',
-				'pill'  => array( 'text' => ! empty( $sibling['active'] ) ? '兼容共存' : '无冲突', 'state' => ! empty( $sibling['active'] ) ? 'warn' : 'ok' ),
-			) );
+
+			if ( 'free' !== $tier_key ) {
+				Wenpai_Admin_UI::row( array(
+					'icon'  => 'shield-check',
+					'state' => 'ok',
+					'title' => '商业授权状态',
+					'desc'  => '当前版本：' . $tier_label . '（离线安全，不阻断核心验证）。',
+					'pill'  => array( 'text' => $tier_label, 'state' => 'ok' ),
+				) );
+			}
+
+			if ( ! empty( $sibling['active'] ) ) {
+				Wenpai_Admin_UI::row( array(
+					'icon'  => 'shield-check',
+					'state' => 'warn',
+					'title' => '同源验证插件检测',
+					'desc'  => '检测到已启用独立无言验证插件，当前以无冲突兼容模式运行。',
+					'pill'  => array( 'text' => '兼容共存', 'state' => 'warn' ),
+				) );
+			}
+
 			Wenpai_Admin_UI::card_close();
 		}
 
@@ -225,7 +253,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 		}
 
 		private static function engine_label( $engine_id ) {
-			$map = array( 'wordyeah' => '无言验证（WordYeah）', 'turnstile' => 'Cloudflare Turnstile', 'recaptcha' => 'Google reCAPTCHA.net' );
+			$map = array( 'wordyeah' => '无言验证', 'turnstile' => 'Cloudflare Turnstile', 'recaptcha' => 'Google reCAPTCHA.net' );
 			return isset( $map[ $engine_id ] ) ? $map[ $engine_id ] : $engine_id;
 		}
 

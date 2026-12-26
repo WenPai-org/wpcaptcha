@@ -13,6 +13,43 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 
 	class WPCaptcha_Admin_Tools {
 
+		/**
+		 * Convert raw HTTP/cURL transport errors into concise human-readable Chinese.
+		 *
+		 * @param string $raw         Raw error string.
+		 * @param int    $timeout_sec Timeout in seconds.
+		 * @return string
+		 */
+		public static function human_transport_error( $raw, $timeout_sec = 3 ) {
+			$msg   = trim( (string) $raw );
+			$lower = strtolower( $msg );
+			if ( '' === $msg ) {
+				return '请求失败';
+			}
+			if ( false !== strpos( $lower, 'timed out' ) || false !== strpos( $lower, 'timeout' ) || false !== strpos( $lower, 'curl error 28' ) ) {
+				return sprintf( '连接超时（%d 秒）', max( 1, (int) $timeout_sec ) );
+			}
+			if ( false !== strpos( $lower, 'could not resolve' ) || false !== strpos( $lower, 'curl error 6' ) ) {
+				return '域名无法解析';
+			}
+			if ( false !== strpos( $lower, 'failed to connect' ) || false !== strpos( $lower, 'connection refused' ) || false !== strpos( $lower, 'curl error 7' ) ) {
+				return '无法连接目标节点';
+			}
+			if ( false !== strpos( $lower, 'ssl' ) || false !== strpos( $lower, 'certificate' ) || false !== strpos( $lower, 'curl error 60' ) || false !== strpos( $lower, 'curl error 51' ) ) {
+				return 'SSL 证书校验失败';
+			}
+			if ( false !== strpos( $lower, 'curl error' ) || false !== strpos( $lower, 'http_request_failed' ) ) {
+				return '网络请求失败';
+			}
+			if ( 'upstream_timeout' === $lower ) {
+				return '上游响应超时';
+			}
+			if ( 'upstream_5xx' === $lower || 'upstream_error' === $lower ) {
+				return '上游服务异常';
+			}
+			return '节点连接异常';
+		}
+
 		public static function render( WPCaptcha_Admin $admin ) {
 			Wenpai_Admin_Shell::page_head( '诊断与日志', '检测双节点连通性、复位熔断器，或通过 WP-CLI 排障与导出脱敏配置。' );
 			echo '<div class="wenpai-stack">';
@@ -31,7 +68,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 				foreach ( $probe['nodes'] as $node ) {
 					$items[] = array(
 						'label'       => isset( $node['label'] ) ? (string) $node['label'] : '',
-						'value'       => isset( $node['detail'] ) ? (string) $node['detail'] : '',
+						'value'       => isset( $node['detail'] ) ? ( false !== stripos( (string) $node['detail'], 'curl error' ) ? self::human_transport_error( (string) $node['detail'] ) : (string) $node['detail'] ) : '',
 						'state'       => isset( $node['state'] ) ? (string) $node['state'] : 'mute',
 						'state_label' => isset( $node['state_label'] ) ? (string) $node['state_label'] : '未知',
 					);
@@ -76,11 +113,17 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			$circuits = $admin->get_engine_manager()->get_circuit_status();
 			$cb_items = array();
 			$any_open = false;
+			$engine_labels = array(
+				'wordyeah'  => '无言验证',
+				'turnstile' => 'Cloudflare Turnstile',
+				'recaptcha' => 'Google reCAPTCHA.net',
+			);
 			foreach ( $circuits as $engine_id => $cb ) {
 				$is_open  = isset( $cb['state'] ) && 'open' === $cb['state'];
 				$any_open = $any_open || $is_open;
+				$eid      = (string) $engine_id;
 				$cb_items[] = array(
-					'label'       => strtoupper( (string) $engine_id ),
+					'label'       => isset( $engine_labels[ $eid ] ) ? $engine_labels[ $eid ] : $eid,
 					'value'       => $is_open
 						? sprintf( '失败 %d 次 · 冷却剩余 %ds', (int) $cb['consecutive_failures'], (int) $cb['cooldown_remaining_s'] )
 						: sprintf( '失败 %d 次 · 正常闭合', (int) $cb['consecutive_failures'] ),

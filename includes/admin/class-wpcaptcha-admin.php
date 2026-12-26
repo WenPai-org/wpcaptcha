@@ -430,9 +430,10 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => $timeout ) ) : null;
 				$ms    = (int) round( ( microtime( true ) - $start ) * 1000 );
 				if ( null === $resp || ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) ) {
-					$err     = is_object( $resp ) && method_exists( $resp, 'get_error_message' ) ? $resp->get_error_message() : '请求失败';
+					$raw_err = is_object( $resp ) && method_exists( $resp, 'get_error_message' ) ? (string) $resp->get_error_message() : '';
+					$err     = WPCaptcha_Admin_Tools::human_transport_error( $raw_err, $timeout );
 					$all_ok  = false;
-					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => 0, 'latency_ms' => $ms, 'ok' => false, 'state' => 'bad', 'state_label' => '不可达', 'detail' => $err );
+					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => 0, 'latency_ms' => $ms, 'ok' => false, 'state' => 'bad', 'state_label' => '不可达', 'detail' => sprintf( '%s · %dms', $err, $ms ) );
 				} else {
 					$code    = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 0;
 					$ok      = $code >= 200 && $code < 300;

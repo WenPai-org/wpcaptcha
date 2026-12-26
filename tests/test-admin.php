@@ -223,7 +223,7 @@ foreach ( array( 'overview', 'engines', 'forms', 'tools', 'help' ) as $tab_id ) 
 
 $html_normal = render_tab( $admin, 'overview' );
 assert_true( false !== strpos( $html_normal, '321' ), 'A3.8 Overview renders real 7-day verified metric (321)' );
-assert_true( false !== strpos( $html_normal, 'wpcy_site_8899' ), 'A3.9 Overview displays wp-china-yes site binding' );
+assert_true( false !== strpos( $html_normal, '已共享文派叶子站点绑定' ) && false === strpos( $html_normal, 'wpcy_site_8899' ), 'A3.9 Overview shows clean Chinese site binding without raw Site ID leak' );
 assert_true( false !== strpos( $html_normal, 'captcha.wenpai.net' ), 'A3.10 Overview displays primary node host' );
 assert_true( false !== strpos( $html_normal, 'captcha.wuyan.org' ), 'A3.11 Overview displays secondary node host' );
 
@@ -486,7 +486,7 @@ $plugin->options->update( array(
 $html_help = render_tab( $admin, 'help' );
 assert_true( false !== strpos( $html_help, '使用指南与常见问题' ), 'A15.1 Help tab renders kit help_page() FAQ card' );
 assert_true( false !== strpos( $html_help, '文派叶子' ), 'A15.2 Help tab affiliated_plugins includes wp-china-yes' );
-assert_true( false !== strpos( $html_help, '文派评论' ), 'A15.3 Help tab affiliated_plugins includes wpcomments' );
+assert_true( false !== strpos( $html_help, '文派品注' ), 'A15.3 Help tab affiliated_plugins includes wpcomments' );
 assert_true( false === strpos( $html_help, '文派别名' ) && false === strpos( $html_help, '笔笙编辑器' ), 'A15.4 Help tab affiliated_plugins excludes unrelated WenPai plugins' );
 assert_true( false === strpos( $html_help, $diag_wy_site ) && false === strpos( $html_help, $diag_wy_secret ), 'A15.5 Help tab diagnostics never exposes site key or secret key' );
 assert_true( false === strpos( $html_help, 'class="wenpai-help__step">' ), 'A15.6 Help tab renders clean dotless disclosure steps with zero legacy numbered blue circles' );
@@ -602,6 +602,78 @@ assert_true(
 );
 remove_all_filters( 'wenpai_is_wp_china_yes_active' );
 remove_all_filters( 'wenpai_plugin_display' );
+
+// 17. Security hygiene: ZERO internal slugs/domains/cURL errors in visible text across ALL tabs.
+$extract_visible_text = static function ( $html ) {
+	$clean = preg_replace( '#<(script|style)\b[^>]*>.*?</\1>#is', ' ', (string) $html );
+	return html_entity_decode( strip_tags( (string) $clean ), ENT_QUOTES, 'UTF-8' );
+};
+
+// Simulate sibling active + site binding + open circuit with raw cURL error + tools probe cURL error.
+update_option( 'active_plugins', array( 'wordyeah-captcha/wordyeah-captcha.php' ) );
+update_option( WPCaptcha_Ecosystem::SITE_BINDING_OPTION, array( 'site_id' => 'wpcy_internal_99', 'bound' => true, 'white_label' => false ) );
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'cURL error 28: Connection timed out after 3000 milliseconds' );
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'cURL error 28: Connection timed out after 3000 milliseconds' );
+$plugin->engine_manager->record_engine_failure( 'wordyeah', 'cURL error 28: Connection timed out after 3000 milliseconds' );
+
+$GLOBALS['wp_mock_http_fn'] = function () {
+	return new WP_Error( 'http_request_failed', 'cURL error 28: Connection timed out after 3000 milliseconds' );
+};
+$probe_err = $admin->handle_post_actions( array(
+	'wpcaptcha_action' => 'wpcaptcha_probe_nodes',
+	'_wpnonce'         => wp_create_nonce( 'wpcaptcha_probe_nodes' ),
+) );
+$GLOBALS['wp_mock_http_fn'] = null;
+assert_true(
+	false === stripos( (string) $probe_err['probe']['nodes'][0]['detail'], 'cURL error' )
+	&& false !== strpos( (string) $probe_err['probe']['nodes'][0]['detail'], '连接超时' ),
+	'A17.1 Node probe sanitizes raw cURL error 28 into human Chinese'
+);
+
+$forbidden_visible = array(
+	'license.wenpai.net',
+	'wp-china-yes',
+	'wordyeah-captcha',
+	'wenpai_site_binding',
+	'wpcy_internal_99',
+	'文派验证码',
+	'cURL error',
+	'api.wenpai.net',
+);
+
+foreach ( array( 'overview', 'engines', 'forms', 'tools', 'help' ) as $tab_id ) {
+	$visible = $extract_visible_text( render_tab( $admin, $tab_id ) );
+	foreach ( $forbidden_visible as $needle ) {
+		assert_true(
+			false === stripos( $visible, $needle ),
+			"A17.2.{$tab_id} visible text contains zero '{$needle}'"
+		);
+	}
+	if ( 'help' !== $tab_id ) {
+		assert_true(
+			false === stripos( $visible, 'updates.wenpai.net' ),
+			"A17.3.{$tab_id} visible text contains zero 'updates.wenpai.net'"
+		);
+	}
+}
+
+// Verify normal state (no sibling, free tier) omits redundant debug rows from ecosystem card.
+update_option( 'active_plugins', array() );
+WPCaptcha_CLI::reset_circuit_breakers();
+$ov_clean = $extract_visible_text( render_tab( $admin, 'overview' ) );
+assert_true(
+	false === strpos( $ov_clean, '同源验证插件检测' ) && false === strpos( $ov_clean, '商业授权状态' ),
+	'A17.4 Normal free state omits redundant sibling & license debug rows from Overview ecosystem card'
+);
+
+// Verify sibling-active state shows friendly Chinese warning without raw slug.
+update_option( 'active_plugins', array( 'wordyeah-captcha/wordyeah-captcha.php' ) );
+$ov_sib = $extract_visible_text( render_tab( $admin, 'overview' ) );
+assert_true(
+	false !== strpos( $ov_sib, '同源验证插件检测' ) && false !== strpos( $ov_sib, '独立无言验证插件' ) && false === stripos( $ov_sib, 'wordyeah-captcha' ),
+	'A17.5 Sibling active state renders friendly Chinese notice without raw wordyeah-captcha slug'
+);
+update_option( 'active_plugins', array() );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );
