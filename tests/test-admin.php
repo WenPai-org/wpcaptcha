@@ -223,7 +223,7 @@ foreach ( array( 'overview', 'engines', 'forms', 'tools', 'help' ) as $tab_id ) 
 
 $html_normal = render_tab( $admin, 'overview' );
 assert_true( false !== strpos( $html_normal, '321' ), 'A3.8 Overview renders real 7-day verified metric (321)' );
-assert_true( false !== strpos( $html_normal, '已共享文派叶子站点绑定' ) && false === strpos( $html_normal, 'wpcy_site_8899' ), 'A3.9 Overview shows clean Chinese site binding without raw Site ID leak' );
+assert_true( false !== strpos( $html_normal, '已联动文派叶子' ) && false === strpos( $html_normal, 'wpcy_site_8899' ), 'A3.9 Overview shows clean Chinese site binding without raw Site ID leak' );
 assert_true( false !== strpos( $html_normal, 'captcha.wenpai.net' ), 'A3.10 Overview displays primary node host' );
 assert_true( false !== strpos( $html_normal, 'captcha.wuyan.org' ), 'A3.11 Overview displays secondary node host' );
 

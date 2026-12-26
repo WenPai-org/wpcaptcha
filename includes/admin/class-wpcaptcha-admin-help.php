@@ -70,15 +70,15 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'steps' => array(
 						array(
 							'title' => '选择主验证引擎并填写密钥',
-							'body'  => '前往「引擎与灾备」填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
+							'body'  => '在「引擎与灾备」中填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
 						),
 						array(
 							'title' => '开启需要防护的表单入口',
-							'body'  => '前往「表单防护」按站点需求开启登录、注册、找回密码、评论以及 WooCommerce、Contact Form 7、WPForms、Elementor Pro 表单。',
+							'body'  => '在「表单防护」中按站点需求开启登录、注册、找回密码、评论以及 WooCommerce、Contact Form 7、WPForms、Elementor Pro 表单。',
 						),
 						array(
 							'title' => '验证服务器节点连通性',
-							'body'  => '前往「诊断与日志」点击「立即探测节点」，确认当前服务器到核验接口响应正常。',
+							'body'  => '在「诊断与日志」中点击「立即探测节点」，确认当前服务器到核验接口响应正常。',
 						),
 					),
 				),

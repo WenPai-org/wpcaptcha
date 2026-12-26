@@ -74,12 +74,17 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				: '通过文派叶子站点绑定自动申请并轮换无言验证高配额密钥，无需手工复制。';
 			$gate_title     = $white_labeled ? '站点通行证免密签发与品牌白标' : '文派通行证免密签发与全套白标';
 			$gate_desc      = $white_labeled
-				? '绑定站点通行证后支持免密签发验证凭证与品牌白标继承；手动配置密钥始终免费。'
-				: '启用文派叶子后自动复用站点通行证免密签发无言验证凭证，并继承全套白标策略；手动填写密钥始终免费。';
+				? '绑定站点通行证后解锁免密签发与品牌白标。'
+				: '启用文派叶子后解锁免密签发与全套白标。';
+			$gate_active_desc = $white_labeled
+				? '已共享站点通行证，免密签发与白标已就绪。'
+				: '已联动文派叶子，免密签发与白标已就绪。';
 			$wpcy_gate_html = Wenpai_Admin_UI::unlock_gate_html( array(
 				'requires_plugin' => 'wp-china-yes',
 				'feature_title'   => $gate_title,
 				'feature_desc'    => $gate_desc,
+				'active_desc'     => $gate_active_desc,
+				'manage_label'    => '打开设置',
 				'inline'          => true,
 				'whitelabel'      => (bool) $white_labeled,
 			) );

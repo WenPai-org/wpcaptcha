@@ -272,7 +272,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 				$action_label = '查看诊断';
 				$settings_url = self::settings_url( array( 'tab' => 'tools' ) );
 			} elseif ( ! $snap['configured'] ) {
-				$action_label = '前往配置';
+				$action_label = '去配置';
 				$settings_url = self::settings_url( array( 'tab' => 'engines' ) );
 			} else {
 				$action_label = '管理设置';
