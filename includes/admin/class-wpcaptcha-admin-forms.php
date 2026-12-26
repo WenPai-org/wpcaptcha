@@ -14,14 +14,27 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 	class WPCaptcha_Admin_Forms {
 
 		public static function render( WPCaptcha_Admin $admin ) {
-			$settings = $admin->get_options()->get_all();
-			$enabled  = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] ) ? $settings['enabled_forms'] : array();
-			$locked   = self::is_forms_locked();
-			$badge    = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( 'enabled_forms' ) : '';
+			$settings     = $admin->get_options()->get_all();
+			$enabled      = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] ) ? $settings['enabled_forms'] : array();
+			$locked       = self::is_forms_locked();
+			$badge        = class_exists( 'WPCaptcha_Multisite_UI', false ) ? WPCaptcha_Multisite_UI::provenance_badge_html( 'enabled_forms' ) : '';
+			$unconfigured = ! $admin->get_engine_manager()->is_active_engine_configured();
+			$sibling      = $admin->get_ecosystem()->detect_sibling_wordyeah();
 
 			Wenpai_Admin_Shell::page_head( '表单防护' );
 			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				WPCaptcha_Multisite_UI::render_scope_banner( false, array( 'enabled_forms' ) );
+			}
+			if ( $unconfigured ) {
+				Wenpai_Admin_UI::notice( array(
+					'level' => 'warn',
+					'text'  => '尚未配置验证密钥，以下表单当前将自动安全放行，不会锁定登录入口；请在「验证引擎」中填写站点公钥与服务端密钥。',
+				) );
+			} elseif ( ! empty( $sibling['yielding'] ) ) {
+				Wenpai_Admin_UI::notice( array(
+					'level' => 'warn',
+					'text'  => '已检测到独立无言验证插件并自动暂停重叠表单挂载，避免双框冲突；Elementor Pro 表单仍由本插件独立保护。',
+				) );
 			}
 			echo '<form id="wpcaptcha-forms-form" method="post" action="" class="wenpai-stack">';
 			echo '<input type="hidden" name="wpcaptcha_action" value="wpcaptcha_save_forms">';

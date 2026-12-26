@@ -318,8 +318,18 @@ assert_same( true, wpcaptcha_supports( 'dual_fallback' ), 'T5.3 wpcaptcha_suppor
 assert_same( true, wpcaptcha_supports( 'failopen_l1' ), 'T5.4 wpcaptcha_supports failopen_l1' );
 assert_same( false, wpcaptcha_supports( 'nonexistent_cap' ), 'T5.5 wpcaptcha_supports unknown capability returns false' );
 
+// P0-WPC-01: Unconfigured engine fails open safely (never locks out login/forms).
+$unconf_pass = wpcaptcha_verify_token( '', array( 'engine' => 'wordyeah', 'scene' => 'wp_login' ) );
+assert_same( true, $unconf_pass, 'T5.6a Unconfigured engine fails open safely instead of locking out' );
+
+// Configured engine with empty token strictly returns WP_Error (never raw false) with localized Chinese message.
+$plugin->options->update( array(
+	'wordyeah_site_key'   => 'wy_site_t56',
+	'wordyeah_secret_key' => 'wy_secret_t56_12345',
+) );
 $empty_err = wpcaptcha_verify_token( '', array( 'engine' => 'wordyeah' ) );
-assert_true( is_wp_error( $empty_err ) && false !== $empty_err, 'T5.6 wpcaptcha_verify_token returns WP_Error (never raw false)' );
+assert_true( is_wp_error( $empty_err ) && false !== $empty_err, 'T5.6b wpcaptcha_verify_token returns WP_Error (never raw false)' );
+assert_same( '请先完成人机验证再提交。', $empty_err->get_error_message(), 'T5.6c Empty token WP_Error uses localized Chinese message' );
 
 WPCaptcha_Abilities::register_abilities();
 assert_true( isset( $GLOBALS['wp_mock_abilities']['wpcaptcha/get-status'] ), 'T5.7 Registers wpcaptcha/get-status ability' );
@@ -454,6 +464,7 @@ $companion_suites = array(
 	__DIR__ . '/test-agent-cli.php',
 	__DIR__ . '/test-plugincore-updater.php',
 	__DIR__ . '/unit-golden-template-v0162.php',
+	__DIR__ . '/test-p0-remediation.php',
 );
 
 foreach ( $companion_suites as $suite_path ) {

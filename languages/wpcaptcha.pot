@@ -39,6 +39,47 @@ msgstr ""
 msgid "https://wpcy.com"
 msgstr ""
 
-#: includes/integrations/class-integration-wp-core.php:320
-msgid "Comment Verification Failed"
+#: includes/integrations/class-integration-wp-core.php:329
+msgid "评论验证未通过"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:111
+#: includes/integrations/class-integration-manager.php:668
+msgid "请先完成人机验证再提交。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:112
+#: includes/class-wpcaptcha-failopen-l1.php:271
+msgid "提交过快，请稍候再试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:113
+#: includes/class-wpcaptcha-failopen-l1.php:273
+msgid "系统检测到异常提交，请刷新页面后重试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:114
+#: includes/class-wpcaptcha-failopen-l1.php:275
+msgid "验证会话已过期，请刷新页面后重试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:120
+msgid "验证服务暂时繁忙，请刷新重试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:127
+msgid "当前提交未通过安全评估，请刷新后重试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:128
+msgid "当前请求被站点安全策略拦截。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:129
+msgid "人机验证未通过，请刷新后重试。"
+msgstr ""
+
+#: includes/class-wpcaptcha-engine-manager.php:139
+#: includes/integrations/class-integration-manager.php:852
+msgid "人机验证未通过，请完成验证后重试。"
 msgstr ""

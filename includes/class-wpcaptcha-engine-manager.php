@@ -59,6 +59,95 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		/**
+		 * Whether emergency login bypass constant WPCAPTCHA_DISABLE_LOGIN is active.
+		 *
+		 * @return bool
+		 */
+		public static function is_login_disabled_by_constant() {
+			return defined( 'WPCAPTCHA_DISABLE_LOGIN' ) && (bool) constant( 'WPCAPTCHA_DISABLE_LOGIN' );
+		}
+
+		/**
+		 * Check whether a verification context belongs to a WordPress or WooCommerce login flow.
+		 *
+		 * @param array $context Verification context.
+		 * @return bool
+		 */
+		public static function is_login_context( array $context = array() ) {
+			$login_keys = array( 'login', 'wp_login', 'woocommerce_login', 'woo_login' );
+			foreach ( array( 'scene', 'action' ) as $k ) {
+				if ( isset( $context[ $k ] ) && is_scalar( $context[ $k ] ) ) {
+					if ( in_array( strtolower( trim( (string) $context[ $k ] ) ), $login_keys, true ) ) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
+
+		/**
+		 * Check whether the active (or requested) captcha engine has complete credentials configured.
+		 *
+		 * @param array $context Optional context containing 'engine' override.
+		 * @return bool
+		 */
+		public function is_active_engine_configured( array $context = array() ) {
+			$engine_id = isset( $context['engine'] ) && isset( $this->engines[ $context['engine'] ] )
+				? (string) $context['engine']
+				: (string) $this->options->get( 'primary_engine', 'wordyeah' );
+			$engine = $this->get_engine( $engine_id );
+			if ( null === $engine ) {
+				$engine = $this->get_engine( 'wordyeah' );
+			}
+			return null !== $engine && $engine->is_configured();
+		}
+
+		/**
+		 * Map any internal/upstream error code to calm, localized Chinese frontend copy.
+		 *
+		 * @param string $code Machine error code (with or without wpcaptcha_ prefix).
+		 * @return string
+		 */
+		public static function localize_error_message( $code ) {
+			$norm = strtolower( trim( (string) $code ) );
+			if ( 0 === strpos( $norm, 'wpcaptcha_' ) ) {
+				$norm = substr( $norm, 10 );
+			}
+
+			$map = array(
+				'missing_token'              => '请先完成人机验证再提交。',
+				'l1_too_fast'                => '提交过快，请稍候再试。',
+				'l1_honeypot'                => '系统检测到异常提交，请刷新页面后重试。',
+				'l1_missing_timestamp'       => '验证会话已过期，请刷新页面后重试。',
+				'l1_invalid_timestamp'       => '验证会话已过期，请刷新页面后重试。',
+				'l1_invalid_signature'       => '验证会话已过期，请刷新页面后重试。',
+				'l1_future_timestamp'        => '验证会话已过期，请刷新页面后重试。',
+				'l1_missing_nonce'           => '验证会话已过期，请刷新页面后重试。',
+				'l1_invalid_nonce'           => '验证会话已过期，请刷新页面后重试。',
+				'upstream_unavailable'       => '验证服务暂时繁忙，请刷新重试。',
+				'upstream_timeout'           => '验证服务暂时繁忙，请刷新重试。',
+				'upstream_5xx'               => '验证服务暂时繁忙，请刷新重试。',
+				'upstream_unreachable'       => '验证服务暂时繁忙，请刷新重试。',
+				'http_client_missing'        => '验证服务暂时繁忙，请刷新重试。',
+				'circuit_open'               => '验证服务暂时繁忙，请刷新重试。',
+				'fallback_disabled'          => '验证服务暂时繁忙，请刷新重试。',
+				'low_score'                  => '当前提交未通过安全评估，请刷新后重试。',
+				'agent_blocked_by_filter'    => '当前请求被站点安全策略拦截。',
+				'invalid_token'              => '人机验证未通过，请刷新后重试。',
+				'token_too_large'            => '人机验证未通过，请刷新后重试。',
+				'invalid_token_encoding'     => '人机验证未通过，请刷新后重试。',
+				'invalid_response_signature' => '人机验证未通过，请刷新后重试。',
+				'verification_failed'        => '人机验证未通过，请刷新后重试。',
+				'missing_secret'             => '验证服务暂时繁忙，请刷新重试。',
+				'unknown_engine'             => '验证服务暂时繁忙，请刷新重试。',
+				'not_initialized'            => '验证服务暂时繁忙，请刷新重试。',
+			);
+
+			$msg = isset( $map[ $norm ] ) ? $map[ $norm ] : '人机验证未通过，请完成验证后重试。';
+			return function_exists( '__' ) ? __( $msg, 'wpcaptcha' ) : $msg;
+		}
+
+		/**
 		 * Enqueue frontend guard script and stylesheet lazily (idempotent in WordPress).
 		 *
 		 * @return void
@@ -102,7 +191,9 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		 * @return string
 		 */
 		public function render_widget( array $args = array() ) {
-			self::enqueue_frontend_assets();
+			if ( self::is_login_disabled_by_constant() && self::is_login_context( $args ) ) {
+				return '';
+			}
 
 			$engine_id = isset( $args['engine'] ) && isset( $this->engines[ $args['engine'] ] )
 				? (string) $args['engine']
@@ -112,6 +203,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 			if ( null === $engine ) {
 				$engine = $this->get_engine( 'wordyeah' );
 			}
+
+			// Anti-lockout guard (P0-WPC-01): never inject a broken widget when credentials are incomplete.
+			if ( null === $engine || ! $engine->is_configured() ) {
+				return '';
+			}
+
+			self::enqueue_frontend_assets();
 
 			$active_id   = $engine->get_id();
 			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
@@ -171,6 +269,17 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 			}
 			if ( '' !== $action ) {
 				$attrs['data-action'] = $action;
+			}
+
+			// Propagate white-label state and custom brand to frontend WordYeah widget (P1-WPC-09).
+			$wl_meta = $this->resolve_whitelabel_meta( $args );
+			if ( $wl_meta['whitelabel'] ) {
+				$attrs['data-whitelabel'] = 'true';
+				$args['whitelabel']       = true;
+			}
+			if ( '' !== $wl_meta['brand'] ) {
+				$attrs['data-brand'] = $wl_meta['brand'];
+				$args['brand']       = $wl_meta['brand'];
 			}
 
 			$attr_parts = array();
@@ -271,6 +380,11 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		 * @return true|WP_Error
 		 */
 		public function verify_request( $token = '', array $context = array() ) {
+			// Emergency login escape hatch (P0-WPC-01).
+			if ( self::is_login_disabled_by_constant() && self::is_login_context( $context ) ) {
+				return true;
+			}
+
 			$payload = isset( $context['payload'] ) && is_array( $context['payload'] )
 				? $context['payload']
 				: ( isset( $_POST ) && is_array( $_POST ) ? $_POST : array() );
@@ -291,7 +405,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 					$this->increment_daily_stat( 'blocked' );
 					return new WP_Error(
 						'wpcaptcha_fallback_disabled',
-						'Client fallback engine is disabled or not configured.',
+						self::localize_error_message( 'wpcaptcha_fallback_disabled' ),
 						array( 'engine' => $engine_id )
 					);
 				}
@@ -307,7 +421,15 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 			$engine = $this->get_engine( $engine_id );
 			if ( null === $engine ) {
 				$this->increment_daily_stat( 'blocked' );
-				return new WP_Error( 'wpcaptcha_unknown_engine', sprintf( 'Unknown captcha engine: %s.', $engine_id ) );
+				return new WP_Error( 'wpcaptcha_unknown_engine', self::localize_error_message( 'wpcaptcha_unknown_engine' ) );
+			}
+
+			// Zero-key anti-lockout fail-open (P0-WPC-01): never block login/forms before credentials are configured.
+			if ( ! $engine->is_configured() ) {
+				if ( function_exists( 'do_action' ) ) {
+					do_action( 'wpcaptcha_unconfigured_failopen', $engine_id, $context );
+				}
+				return true;
 			}
 
 			$resolved_token = '' !== trim( (string) $token )
@@ -351,7 +473,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 
 			$this->increment_daily_stat( 'blocked' );
 			$code = ! empty( $result['error_code'] ) ? 'wpcaptcha_' . (string) $result['error_code'] : 'wpcaptcha_verification_failed';
-			$msg  = ! empty( $result['error_message'] ) ? (string) $result['error_message'] : 'Captcha verification failed.';
+			$msg  = self::localize_error_message( $code );
 
 			return new WP_Error( $code, $msg, array( 'engine' => $engine_id ) );
 		}
@@ -396,16 +518,22 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		public function is_circuit_open( $engine_id ) {
+			if ( ! (bool) $this->options->get( 'circuit_breaker_enabled', true ) ) {
+				return false;
+			}
 			$state = $this->get_circuit_state( $engine_id );
 			return ! empty( $state['open_until'] ) && (int) $state['open_until'] > time();
 		}
 
 		public function record_engine_failure( $engine_id, $reason ) {
+			$state = $this->get_circuit_state( $engine_id );
+			if ( ! (bool) $this->options->get( 'circuit_breaker_enabled', true ) ) {
+				return $state;
+			}
 			$threshold = (int) $this->options->get( 'circuit_breaker_threshold', 3 );
 			$cooldown  = (int) $this->options->get( 'circuit_breaker_cooldown_sec', 60 );
 			$now       = time();
 
-			$state               = $this->get_circuit_state( $engine_id );
 			$state['failures']   = (int) $state['failures'] + 1;
 			$state['last_error'] = (string) $reason;
 			$state['updated_at'] = $now;
@@ -441,19 +569,21 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		}
 
 		public function get_circuit_status() {
-			$now    = time();
-			$report = array();
+			$now     = time();
+			$enabled = (bool) $this->options->get( 'circuit_breaker_enabled', true );
+			$report  = array();
 
 			foreach ( array_keys( $this->engines ) as $id ) {
 				$state     = $this->get_circuit_state( $id );
-				$open      = ! empty( $state['open_until'] ) && (int) $state['open_until'] > $now;
+				$open      = $enabled && ! empty( $state['open_until'] ) && (int) $state['open_until'] > $now;
 				$remaining = $open ? max( 0, (int) $state['open_until'] - $now ) : 0;
 
 				$report[ $id ] = array(
+					'enabled'              => $enabled,
 					'state'                => $open ? 'open' : 'closed',
-					'consecutive_failures' => (int) $state['failures'],
+					'consecutive_failures' => $enabled ? (int) $state['failures'] : 0,
 					'cooldown_remaining_s' => $remaining,
-					'last_error'           => (string) $state['last_error'],
+					'last_error'           => $enabled ? (string) $state['last_error'] : '',
 				);
 			}
 
@@ -486,7 +616,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				$this->increment_daily_stat( 'blocked' );
 				return new WP_Error(
 					'wpcaptcha_upstream_unavailable',
-					'Captcha service is temporarily unavailable.',
+					self::localize_error_message( 'wpcaptcha_upstream_unavailable' ),
 					array( 'engine' => $engine_id, 'reason' => $reason )
 				);
 			}
@@ -562,6 +692,39 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 			if ( function_exists( 'get_option' ) && function_exists( 'update_option' ) ) {
 				update_option( self::FAILOPEN_COUNT_OPT, (int) get_option( self::FAILOPEN_COUNT_OPT, 0 ) + 1 );
 			}
+		}
+
+		/**
+		 * Resolve white-label flag and optional custom brand for frontend widget rendering.
+		 *
+		 * @param array $args Rendering arguments.
+		 * @return array{whitelabel: bool, brand: string}
+		 */
+		private function resolve_whitelabel_meta( array $args = array() ) {
+			$whitelabel = ! empty( $args['whitelabel'] );
+			$brand      = isset( $args['brand'] ) && is_scalar( $args['brand'] ) ? trim( (string) $args['brand'] ) : '';
+
+			$ecosystem = class_exists( 'WPCaptcha_Interop', false ) ? WPCaptcha_Interop::get_ecosystem() : null;
+			if ( null === $ecosystem && class_exists( 'WPCaptcha_Ecosystem', false ) ) {
+				$ecosystem = new WPCaptcha_Ecosystem( $this->options, $this );
+			}
+			if ( null !== $ecosystem ) {
+				$display = $ecosystem->get_display();
+				if ( ! empty( $display['whitelabel'] ) ) {
+					$whitelabel = true;
+					if ( '' === $brand && isset( $display['brand'] ) && is_scalar( $display['brand'] ) ) {
+						$candidate = trim( (string) $display['brand'] );
+						if ( '' !== $candidate && WPCaptcha_Ecosystem::DEFAULT_BRAND !== $candidate ) {
+							$brand = $candidate;
+						}
+					}
+				}
+			}
+
+			return array(
+				'whitelabel' => $whitelabel,
+				'brand'      => $brand,
+			);
 		}
 
 		private static function esc_attr_safe( $value ) {

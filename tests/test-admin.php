@@ -141,6 +141,9 @@ function wp_remote_get( $url, $args = array() ) {
 }
 function wp_remote_post( $url, $args = array() ) {
 	$GLOBALS['wp_mock_http_log'][] = array( 'method' => 'POST', 'url' => $url, 'args' => $args );
+	if ( is_callable( $GLOBALS['wp_mock_http_fn'] ) ) {
+		return call_user_func( $GLOBALS['wp_mock_http_fn'], 'POST', $url, $args );
+	}
 	return array( 'response' => array( 'code' => 200 ), 'body' => '{"success":true}' );
 }
 
@@ -286,17 +289,25 @@ $save_forms = $admin->handle_post_actions( array(
 assert_true( true === $save_forms['ok'], 'A7.1 Save forms succeeds' );
 assert_true( array( 'login', 'woocommerce', 'cf7' ) === $plugin->options->get( 'enabled_forms' ), 'A7.2 Saved enabled_forms matches submitted toggles' );
 
-// 8. Node probe handler stores transient and renders HTTP code + latency in tools tab.
+// 8. Node probe handler dynamically probes active primary + fallback endpoints (P1-WPC-05).
+// 8a. WordYeah primary probes primary + backup /healthz endpoints.
+$plugin->options->update( array(
+	'primary_engine'                    => 'wordyeah',
+	'fallback_engine'                   => 'wordyeah',
+	'wordyeah_verify_endpoint'          => 'https://captcha.wenpai.net/v1/siteverify',
+	'wordyeah_fallback_verify_endpoint' => 'https://captcha.wuyan.org/v1/siteverify',
+) );
 $GLOBALS['wp_mock_http_log'] = array();
 $probe_res = $admin->handle_post_actions( array(
 	'wpcaptcha_action' => 'wpcaptcha_probe_nodes',
 	'_wpnonce'         => wp_create_nonce( 'wpcaptcha_probe_nodes' ),
 ) );
-assert_true( true === $probe_res['ok'] && true === $probe_res['probe']['all_ok'], 'A8.1 Node probe succeeds against dual healthz endpoints' );
-assert_true( 2 === count( $GLOBALS['wp_mock_http_log'] ), 'A8.2 Probe queried both primary and secondary endpoints' );
+assert_true( true === $probe_res['ok'] && true === $probe_res['probe']['all_ok'], 'A8.1 Node probe succeeds against WordYeah dual healthz endpoints' );
+assert_true( 2 === count( $GLOBALS['wp_mock_http_log'] ), 'A8.2 Probe queried both WordYeah primary and secondary endpoints' );
 assert_true( 3 === $GLOBALS['wp_mock_http_log'][0]['args']['timeout'], 'A8.3 Probe enforces 3s timeout' );
 $html_tools = render_tab( $admin, 'tools' );
 assert_true( false !== strpos( $html_tools, 'HTTP 200' ), 'A8.4 Tools tab displays probed HTTP 200 latency result' );
+assert_true( false === strpos( $html_tools, 'wenpai-grid-2' ), 'A8.4b Tools tab uses single-column .wenpai-stack layout (zero .wenpai-grid-2)' );
 
 // P1-7: Probe uses configured custom endpoints (not hardcoded) and marks HTTP 404/405 as unhealthy.
 $plugin->options->update( array(
@@ -314,6 +325,39 @@ $probe_404 = $admin->handle_post_actions( array(
 assert_true( 'https://custom-primary.example.net/healthz' === $GLOBALS['wp_mock_http_log'][0]['url'], 'A8.5 Probe targets configured primary node /healthz dynamically' );
 assert_true( 'https://custom-backup.example.org/healthz' === $GLOBALS['wp_mock_http_log'][1]['url'], 'A8.6 Probe targets configured backup node /healthz dynamically' );
 assert_true( false === $probe_404['probe']['all_ok'] && 'bad' === $probe_404['probe']['nodes'][0]['state'], 'A8.7 Probe marks HTTP 404 as unhealthy (not ok)' );
+
+// P1-WPC-05: External primary engine (Turnstile / reCAPTCHA) probed dynamically + invalid secret detection.
+$plugin->options->update( array(
+	'primary_engine'       => 'turnstile',
+	'fallback_engine'      => 'none',
+	'turnstile_site_key'   => 'ts_probe_site',
+	'turnstile_secret_key' => 'ts_probe_secret',
+) );
+$GLOBALS['wp_mock_http_log'] = array();
+$GLOBALS['wp_mock_http_fn']  = function () {
+	return array( 'response' => array( 'code' => 200 ), 'body' => json_encode( array( 'success' => false, 'error-codes' => array( 'invalid-input-secret' ) ) ) );
+};
+$probe_ts_bad = $admin->handle_post_actions( array(
+	'wpcaptcha_action' => 'wpcaptcha_probe_nodes',
+	'_wpnonce'         => wp_create_nonce( 'wpcaptcha_probe_nodes' ),
+) );
+assert_true( 1 === count( $GLOBALS['wp_mock_http_log'] ) && WPCaptcha_Engine_Turnstile::VERIFY_URL === $GLOBALS['wp_mock_http_log'][0]['url'], 'A8.8 Turnstile primary + fallback=none probes only Turnstile siteverify' );
+assert_true( false === $probe_ts_bad['probe']['all_ok'] && '密钥无效' === $probe_ts_bad['probe']['nodes'][0]['state_label'], 'A8.9 Probe flags invalid-input-secret from Turnstile siteverify' );
+
+$plugin->options->update( array(
+	'primary_engine'          => 'recaptcha',
+	'fallback_engine'         => 'wordyeah',
+	'recaptcha_site_key'      => 'rc_probe_site',
+	'recaptcha_secret_key'    => 'rc_probe_secret',
+	'recaptcha_use_cn_mirror' => true,
+) );
+$GLOBALS['wp_mock_http_log'] = array();
+$GLOBALS['wp_mock_http_fn']  = null;
+$probe_rc_fb = $admin->handle_post_actions( array(
+	'wpcaptcha_action' => 'wpcaptcha_probe_nodes',
+	'_wpnonce'         => wp_create_nonce( 'wpcaptcha_probe_nodes' ),
+) );
+assert_true( 3 === count( $GLOBALS['wp_mock_http_log'] ) && WPCaptcha_Engine_Recaptcha::CN_VERIFY_URL === $GLOBALS['wp_mock_http_log'][0]['url'], 'A8.10 reCAPTCHA + WordYeah fallback probes recaptcha.net + dual WordYeah nodes' );
 $GLOBALS['wp_mock_http_fn'] = null;
 
 // 9. Circuit breaker reset handler.
@@ -498,16 +542,13 @@ $html_tools_ui = render_tab( $admin, 'tools' );
 assert_true( false !== strpos( $html_tools_ui, 'wenpai-tool-card--reset' ) && false === strpos( $html_tools_ui, 'card-foot start"><button type="submit" class="btn btn-danger"' ), 'A15.8 Tools tab renders circuit reset card with standard kit danger confirm-gate layout' );
 assert_true( false !== strpos( $html_tools_ui, 'wpcaptcha_reset_settings_gate' ), 'A15.9 Tools Reset requires confirmation gate()' );
 
-// 16. Wave-7 S2 native unlock_gate() + server-side wp-china-yes guard.
+// 16. Overview S2 unlock_gate + dead switch wpcy_passport_auto_issue removal (P0-WPC-03) + white-label WordYeah link.
 remove_all_filters( 'wenpai_is_wp-china-yes_active' );
 remove_all_filters( 'wenpai_is_wp_china_yes_active' );
 remove_all_filters( 'wenpai_plugin_display' );
 update_option( WPCaptcha_Ecosystem::SITE_BINDING_OPTION, array() );
-$raw_stored = get_option( WPCaptcha_Options::OPTION_NAME, array() );
-$raw_stored['wpcy_passport_auto_issue'] = false;
-update_option( WPCaptcha_Options::OPTION_NAME, $raw_stored );
 
-// 16.1 Locked state: render locked unlock_gate + disabled switch.
+// 16.1 Locked state: Overview renders locked native wp-china-yes unlock_gate; Engines has NO dead switch and shows calm WordYeah key link.
 add_filter( 'wenpai_is_wp_china_yes_active', function () { return false; } );
 $html_ov_locked  = render_tab( $admin, 'overview' );
 $html_eng_locked = render_tab( $admin, 'engines' );
@@ -516,67 +557,49 @@ assert_true(
 	'A16.1 Overview renders locked native wp-china-yes unlock_gate when inactive'
 );
 assert_true(
-	false !== strpos( $html_eng_locked, 'data-wenpai-unlock-gate="wp-china-yes"' ) && false !== strpos( $html_eng_locked, 'data-wenpai-unlock-state="locked"' ),
-	'A16.2 Engines tab renders locked inline wp-china-yes unlock_gate when inactive'
+	false === strpos( $html_eng_locked, 'wpcy_passport_auto_issue' ),
+	'A16.2 Dead switch wpcy_passport_auto_issue is completely removed from Engines tab'
 );
 assert_true(
-	1 === preg_match( '/id="wpcaptcha-wpcy_passport_auto_issue"[^>]*disabled/', $html_eng_locked ),
-	'A16.3 Engines wpcy_passport_auto_issue switch is disabled when wp-china-yes is inactive'
+	false !== strpos( $html_eng_locked, '获取无言站点密钥 ↗' ) && false !== strpos( $html_eng_locked, 'placeholder="wy_site_..."' ),
+	'A16.3 Engines tab shows calm 获取无言站点密钥 ↗ link and wy_site_... placeholder'
+);
+assert_true(
+	false !== strpos( $html_eng_locked, '无言站点公钥' ) && false !== strpos( $html_eng_locked, '无言服务端密钥' ) && false === strpos( $html_eng_locked, 'Sitekey' ),
+	'A16.3b Engines tab uses pure Chinese labels (站点公钥 / 服务端密钥)'
 );
 
-// 16.2 Server-side bypass guard: forged POST rejected and old value preserved.
-$forged_save = $admin->handle_post_actions( array(
+// 16.2 Legacy DB key wpcy_passport_auto_issue is cleanly ignored on save & sanitize.
+$legacy_save = $admin->handle_post_actions( array(
 	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
 	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
 	'primary_engine'           => 'wordyeah',
 	'wordyeah_site_key'        => 'wy_free_key_preserved',
 	'wpcy_passport_auto_issue' => '1',
 ) );
-assert_true( true === $forged_save['ok'], 'A16.4 Manual engine save still succeeds while wp-china-yes is inactive' );
-assert_true( 'wy_free_key_preserved' === $plugin->options->get( 'wordyeah_site_key' ), 'A16.5 Manual WordYeah key remains free and writable when locked' );
-assert_true( false === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.6 Server-side guard rejects forged wpcy_passport_auto_issue=1 when locked' );
+assert_true( true === $legacy_save['ok'], 'A16.4 Manual engine save succeeds when legacy wpcy_passport_auto_issue is passed' );
+assert_true( 'wy_free_key_preserved' === $plugin->options->get( 'wordyeah_site_key' ), 'A16.5 Manual WordYeah key remains free and writable' );
+assert_true( null === $plugin->options->get( 'wpcy_passport_auto_issue', null ), 'A16.6 Legacy wpcy_passport_auto_issue is cleanly ignored and not persisted' );
 
-// Also preserve pre-existing true value when locked and forged POST tries to flip to 0.
-$raw_stored = get_option( WPCaptcha_Options::OPTION_NAME, array() );
-$raw_stored['wpcy_passport_auto_issue'] = true;
-update_option( WPCaptcha_Options::OPTION_NAME, $raw_stored );
-$admin->handle_post_actions( array(
-	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
-	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
-	'primary_engine'           => 'wordyeah',
-	'wpcy_passport_auto_issue' => '0',
+// Swapped secret key pasted into sitekey is rejected without overwriting valid sitekey.
+$swap_save = $admin->handle_post_actions( array(
+	'wpcaptcha_action'  => 'wpcaptcha_save_engines',
+	'_wpnonce'          => wp_create_nonce( 'wpcaptcha_save_engines' ),
+	'primary_engine'    => 'wordyeah',
+	'wordyeah_site_key' => 'wy_sk_mistaken_secret',
 ) );
-assert_true( true === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.7 Server-side guard preserves pre-existing true value when locked' );
+assert_true( 'warn' === $swap_save['level'] && 'wy_free_key_preserved' === $plugin->options->get( 'wordyeah_site_key' ), 'A16.7 Pasting wy_sk_* into sitekey warns and preserves previous sitekey' );
 
-// 16.3 Unlocked state: active filter unlocks gate, enables switch, allows save.
+// 16.3 Unlocked state: Overview unlock_gate switches to unlocked + 已联动 when wp-china-yes is active.
 remove_all_filters( 'wenpai_is_wp_china_yes_active' );
 add_filter( 'wenpai_is_wp_china_yes_active', function () { return true; } );
-$html_ov_unlocked  = render_tab( $admin, 'overview' );
-$html_eng_unlocked = render_tab( $admin, 'engines' );
+$html_ov_unlocked = render_tab( $admin, 'overview' );
 assert_true(
 	false !== strpos( $html_ov_unlocked, 'data-wenpai-unlock-state="unlocked"' ) && false !== strpos( $html_ov_unlocked, '已联动' ),
 	'A16.8 Overview unlock_gate switches to unlocked + 已联动 when wp-china-yes is active'
 );
-assert_true(
-	false !== strpos( $html_eng_unlocked, 'data-wenpai-unlock-state="unlocked"' ) && 0 === preg_match( '/id="wpcaptcha-wpcy_passport_auto_issue"[^>]*disabled/', $html_eng_unlocked ),
-	'A16.9 Engines unlock_gate unlocks and switch is enabled when wp-china-yes is active'
-);
-$admin->handle_post_actions( array(
-	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
-	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
-	'primary_engine'           => 'wordyeah',
-	'wpcy_passport_auto_issue' => '0',
-) );
-assert_true( false === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.10 Unlocked save allows updating wpcy_passport_auto_issue to false' );
-$admin->handle_post_actions( array(
-	'wpcaptcha_action'         => 'wpcaptcha_save_engines',
-	'_wpnonce'                 => wp_create_nonce( 'wpcaptcha_save_engines' ),
-	'primary_engine'           => 'wordyeah',
-	'wpcy_passport_auto_issue' => '1',
-) );
-assert_true( true === $plugin->options->get( 'wpcy_passport_auto_issue' ), 'A16.11 Unlocked save allows updating wpcy_passport_auto_issue to true' );
 
-// 16.4 White-label hides official wpcy.com / wenpai.org links in both locked and unlocked states.
+// 16.4 White-label hides official wpcy.com / wenpai.org / wordyeah.com links across Overview and Engines.
 remove_all_filters( 'wenpai_is_wp_china_yes_active' );
 add_filter( 'wenpai_is_wp_china_yes_active', function () { return false; } );
 add_filter(
@@ -598,8 +621,8 @@ assert_true(
 	'A16.12 White-label Overview unlock_gate hides wpcy.com and wenpai.org links'
 );
 assert_true(
-	false === strpos( $html_wl_eng, 'wpcy.com' ) && false === strpos( $html_wl_eng, 'wenpai.org' ),
-	'A16.13 White-label Engines unlock_gate hides wpcy.com and wenpai.org links'
+	false === strpos( $html_wl_eng, 'wpcy.com' ) && false === strpos( $html_wl_eng, 'wenpai.org' ) && false === strpos( $html_wl_eng, 'wordyeah.com' ) && false === strpos( $html_wl_eng, '获取无言站点密钥' ),
+	'A16.13 White-label Engines hides official wpcy.com, wenpai.org, and wordyeah.com key links'
 );
 remove_all_filters( 'wenpai_is_wp_china_yes_active' );
 remove_all_filters( 'wenpai_plugin_display' );
@@ -667,12 +690,12 @@ assert_true(
 	'A17.4 Normal free state omits redundant sibling & license debug rows from Overview ecosystem card'
 );
 
-// Verify sibling-active state shows friendly Chinese warning without raw slug.
+// Verify sibling-active state shows honest Chinese yield warning without raw slug.
 update_option( 'active_plugins', array( 'wordyeah-captcha/wordyeah-captcha.php' ) );
 $ov_sib = $extract_visible_text( render_tab( $admin, 'overview' ) );
 assert_true(
-	false !== strpos( $ov_sib, '同源验证插件检测' ) && false !== strpos( $ov_sib, '独立无言验证插件' ) && false === stripos( $ov_sib, 'wordyeah-captcha' ),
-	'A17.5 Sibling active state renders friendly Chinese notice without raw wordyeah-captcha slug'
+	false !== strpos( $ov_sib, '同源验证插件检测' ) && false !== strpos( $ov_sib, '已检测到独立无言验证插件并自动暂停重叠表单挂载，避免双框冲突' ) && false === stripos( $ov_sib, 'wordyeah-captcha' ),
+	'A17.5 Sibling active state renders honest yield notice without raw wordyeah-captcha slug'
 );
 update_option( 'active_plugins', array() );
 

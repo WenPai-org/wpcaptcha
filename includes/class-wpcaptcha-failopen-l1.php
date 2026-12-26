@@ -57,7 +57,7 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 			$nonce    = function_exists( 'wp_create_nonce' ) ? wp_create_nonce( self::NONCE_ACTION ) : '';
 
 			$html  = '<div class="wpcaptcha-l1-wrap" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden;" aria-hidden="true">';
-			$html .= '<label for="' . self::esc_attr_safe( $hp_id ) . '">Leave empty</label>';
+			$html .= '<label for="' . self::esc_attr_safe( $hp_id ) . '">请保持此项留空</label>';
 			$html .= '<input type="text" id="' . self::esc_attr_safe( $hp_id ) . '" name="' . self::HONEYPOT_FIELD . '" value="" tabindex="-1" autocomplete="off" />';
 			$html .= '</div>';
 			$html .= '<input type="hidden" name="' . self::TIMESTAMP_FIELD . '" value="' . self::esc_attr_safe( $ts_token ) . '" />';
@@ -246,11 +246,31 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 				return true;
 			}
 
+			$message = self::localize_l1_message( (string) $result['code'] );
 			return new WP_Error(
 				$result['code'],
-				$result['message'],
+				$message,
 				array( 'layer' => 'failopen_l1' )
 			);
+		}
+
+		/**
+		 * Map L1 verification error code to calm localized Chinese user-facing copy.
+		 *
+		 * @param string $code Machine error code.
+		 * @return string
+		 */
+		public static function localize_l1_message( $code ) {
+			$code = (string) $code;
+			if ( 'wpcaptcha_l1_too_fast' === $code ) {
+				$msg = '提交过快，请稍候再试。';
+			} elseif ( 'wpcaptcha_l1_honeypot' === $code ) {
+				$msg = '系统检测到异常提交，请刷新页面后重试。';
+			} else {
+				$msg = '验证会话已过期，请刷新页面后重试。';
+			}
+
+			return function_exists( '__' ) ? __( $msg, 'wpcaptcha' ) : $msg;
 		}
 
 		/**

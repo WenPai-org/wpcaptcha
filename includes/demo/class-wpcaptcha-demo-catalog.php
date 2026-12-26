@@ -48,8 +48,8 @@ if ( ! class_exists( 'WPCaptcha_Demo_Catalog', false ) ) {
 			$demo_settings = array_merge( $base, array(
 				'primary_engine'            => 'wordyeah',
 				'fallback_engine'           => 'wordyeah',
-				'wordyeah_site_key'         => 'wpcap_site_demo_placeholder',
-				'wordyeah_secret_key'       => 'wpcap_secret_demo_placeholder',
+				'wordyeah_site_key'         => 'wy_site_demo_placeholder',
+				'wordyeah_secret_key'       => 'wy_secret_demo_placeholder',
 				'fail_open_l1'              => true,
 				'circuit_breaker_threshold' => 3,
 				'enabled_forms'             => array( 'login', 'register', 'lostpassword', 'comment', 'woocommerce' ),

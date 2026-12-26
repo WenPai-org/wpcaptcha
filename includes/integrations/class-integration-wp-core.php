@@ -76,6 +76,15 @@ class WPCaptcha_Integration_WP_Core {
 	 * @return void
 	 */
 	public function enqueue_login_assets() {
+		if ( ! $this->manager->is_active_engine_configured( 'wp_login' ) ) {
+			return;
+		}
+		$needs_assets = ( $this->manager->is_enabled( 'wp_login' ) && ! $this->manager->should_bypass( 'wp_login' ) )
+			|| ( $this->manager->is_enabled( 'wp_register' ) && ! $this->manager->should_bypass( 'wp_register' ) )
+			|| ( $this->manager->is_enabled( 'wp_lostpassword' ) && ! $this->manager->should_bypass( 'wp_lostpassword' ) );
+		if ( ! $needs_assets ) {
+			return;
+		}
 		$this->manager->enqueue_assets();
 	}
 
@@ -317,7 +326,7 @@ class WPCaptcha_Integration_WP_Core {
 
 		$message = $this->manager->get_error_message( $check );
 		if ( function_exists( 'wp_die' ) ) {
-			$title = function_exists( '__' ) ? __( 'Comment Verification Failed', 'wpcaptcha' ) : 'Comment Verification Failed';
+			$title = function_exists( '__' ) ? __( '评论验证未通过', 'wpcaptcha' ) : '评论验证未通过';
 			wp_die(
 				function_exists( 'esc_html' ) ? esc_html( $message ) : htmlspecialchars( $message, ENT_QUOTES, 'UTF-8' ),
 				$title,

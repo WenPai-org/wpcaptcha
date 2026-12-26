@@ -88,6 +88,39 @@ class WPCaptcha_Integration_Manager {
 	);
 
 	/**
+	 * Form contexts that overlap with standalone wordyeah-captcha-wp.
+	 * Elementor Pro is intentionally excluded so WPCaptcha still protects it during coexistence.
+	 *
+	 * @var array
+	 */
+	const SIBLING_WORDYEAH_OVERLAP_SCENES = array(
+		'login',
+		'wp_login',
+		'register',
+		'wp_register',
+		'lostpassword',
+		'wp_lostpassword',
+		'comment',
+		'comments',
+		'wp_comment',
+		'wp_comments',
+		'woocommerce',
+		'woo',
+		'woocommerce_login',
+		'woo_login',
+		'woocommerce_register',
+		'woo_register',
+		'woocommerce_lostpassword',
+		'woo_lostpassword',
+		'woocommerce_checkout',
+		'woo_checkout',
+		'cf7',
+		'cf7_submit',
+		'wpforms',
+		'wpforms_submit',
+	);
+
+	/**
 	 * Registered integration instances.
 	 *
 	 * @var array
@@ -368,6 +401,77 @@ class WPCaptcha_Integration_Manager {
 	}
 
 	/**
+	 * Check whether WPCaptcha should yield an overlapping form to standalone wordyeah-captcha-wp.
+	 *
+	 * Yields when standalone wordyeah-captcha-wp (WORDYEAH_CAPTCHA_VERSION) is active AND
+	 * WPCaptcha's primary engine is 'wordyeah', avoiding double-widget injection and
+	 * one-time wordyeah_token deadlock.
+	 *
+	 * @param string|array $context Form context identifier or context array.
+	 * @return bool
+	 */
+	public function should_yield_to_sibling_wordyeah( $context = '' ) {
+		$sibling_active = defined( 'WORDYEAH_CAPTCHA_VERSION' );
+		if ( function_exists( 'apply_filters' ) ) {
+			$sibling_active = (bool) apply_filters( 'wpcaptcha_sibling_wordyeah_active', $sibling_active );
+		}
+		if ( ! $sibling_active ) {
+			return false;
+		}
+
+		$settings = $this->get_settings();
+		$primary  = isset( $settings['primary_engine'] ) ? strtolower( trim( (string) $settings['primary_engine'] ) ) : 'wordyeah';
+		if ( 'wordyeah' !== $primary ) {
+			return false;
+		}
+
+		$scene_key  = '';
+		$action_key = '';
+		if ( is_array( $context ) ) {
+			if ( isset( $context['scene'] ) && is_scalar( $context['scene'] ) ) {
+				$scene_key = strtolower( trim( (string) $context['scene'] ) );
+			}
+			if ( isset( $context['action'] ) && is_scalar( $context['action'] ) ) {
+				$action_key = strtolower( trim( (string) $context['action'] ) );
+			}
+		} elseif ( is_scalar( $context ) ) {
+			$scene_key = strtolower( trim( (string) $context ) );
+		}
+
+		if ( '' !== $scene_key && in_array( $scene_key, self::SIBLING_WORDYEAH_OVERLAP_SCENES, true ) ) {
+			return true;
+		}
+		if ( '' !== $action_key && in_array( $action_key, self::SIBLING_WORDYEAH_OVERLAP_SCENES, true ) ) {
+			return true;
+		}
+
+		return false;
+	}
+
+	/**
+	 * Check whether the active captcha engine has required credentials configured.
+	 *
+	 * @param string|array $context Optional form context.
+	 * @return bool
+	 */
+	public function is_active_engine_configured( $context = '' ) {
+		$normalized = $this->normalize_context( $context );
+		if ( class_exists( 'WPCaptcha_Interop', false ) && method_exists( 'WPCaptcha_Interop', 'get_manager' ) ) {
+			$engine_mgr = WPCaptcha_Interop::get_manager();
+			if ( is_object( $engine_mgr ) && method_exists( $engine_mgr, 'is_active_engine_configured' ) ) {
+				return (bool) $engine_mgr->is_active_engine_configured( $normalized );
+			}
+		}
+		if ( is_array( $this->settings_override ) ) {
+			return true;
+		}
+		$settings = $this->get_settings();
+		$primary  = isset( $settings['primary_engine'] ) ? (string) $settings['primary_engine'] : 'wordyeah';
+		return '' !== trim( (string) ( $settings[ $primary . '_site_key' ] ?? '' ) )
+			&& '' !== trim( (string) ( $settings[ $primary . '_secret_key' ] ?? '' ) );
+	}
+
+	/**
 	 * Determine if captcha checks should be bypassed for the current request.
 	 *
 	 * @param string|array $context Form context identifier or context array.
@@ -392,9 +496,18 @@ class WPCaptcha_Integration_Manager {
 			$scene_key = trim( (string) $context );
 		}
 
+		$login_keys = array( 'login', 'wp_login', 'woocommerce_login', 'woo_login' );
+
 		if ( defined( 'XMLRPC_REQUEST' ) && XMLRPC_REQUEST ) {
 			$bypass = true;
 		} elseif ( defined( 'WP_CLI' ) && WP_CLI ) {
+			$bypass = true;
+		} elseif (
+			defined( 'WPCAPTCHA_DISABLE_LOGIN' ) && (bool) constant( 'WPCAPTCHA_DISABLE_LOGIN' )
+			&& ( in_array( strtolower( $scene_key ), $login_keys, true ) || in_array( strtolower( $action_key ), $login_keys, true ) )
+		) {
+			$bypass = true;
+		} elseif ( $this->should_yield_to_sibling_wordyeah( $context ) ) {
 			$bypass = true;
 		} elseif ( defined( 'WC_DOING_WEBHOOK' ) && WC_DOING_WEBHOOK ) {
 			$bypass = true;
@@ -488,19 +601,26 @@ class WPCaptcha_Integration_Manager {
 			return '';
 		}
 
-		$this->enqueue_assets();
-
 		if ( function_exists( 'wpcaptcha_render_widget' ) ) {
-			return (string) wpcaptcha_render_widget( $normalized );
+			$html = (string) wpcaptcha_render_widget( $normalized );
+			if ( '' !== $html ) {
+				$this->enqueue_assets();
+			}
+			return $html;
 		}
 
 		if ( class_exists( 'WPCaptcha_Interop' ) && method_exists( 'WPCaptcha_Interop', 'get_manager' ) ) {
 			$engine_mgr = WPCaptcha_Interop::get_manager();
 			if ( is_object( $engine_mgr ) && method_exists( $engine_mgr, 'render_widget' ) ) {
-				return (string) $engine_mgr->render_widget( $normalized );
+				$html = (string) $engine_mgr->render_widget( $normalized );
+				if ( '' !== $html ) {
+					$this->enqueue_assets();
+				}
+				return $html;
 			}
 		}
 
+		$this->enqueue_assets();
 		return $this->render_default_box( $normalized );
 	}
 
@@ -548,19 +668,84 @@ class WPCaptcha_Integration_Manager {
 	}
 
 	/**
-	 * Extract a user-facing error message from a verification result.
+	 * Extract a calm, localized Chinese user-facing error message from a verification result.
+	 * Raw technical / English upstream error strings are never surfaced to frontend visitors.
 	 *
 	 * @param mixed $result Verification result.
 	 * @return string
 	 */
 	public function get_error_message( $result ) {
+		$code = '';
 		if ( function_exists( 'is_wp_error' ) && is_wp_error( $result ) ) {
-			$msg = $result->get_error_message();
-			if ( '' !== $msg ) {
-				return $msg;
+			if ( method_exists( $result, 'get_error_code' ) ) {
+				$code = (string) $result->get_error_code();
+			} elseif ( method_exists( $result, 'get_error_codes' ) ) {
+				$codes = (array) $result->get_error_codes();
+				$code  = isset( $codes[0] ) ? (string) $codes[0] : '';
+			}
+		} elseif ( is_string( $result ) ) {
+			$code = $result;
+		}
+
+		if ( class_exists( 'WPCaptcha_Engine_Manager', false ) && method_exists( 'WPCaptcha_Engine_Manager', 'localize_error_message' ) ) {
+			$message = WPCaptcha_Engine_Manager::localize_error_message( $code );
+		} else {
+			$message = $this->map_error_code_to_message( $code );
+		}
+
+		if ( function_exists( 'apply_filters' ) ) {
+			$filtered = apply_filters( 'wpcaptcha_frontend_error_message', $message, $code, $result );
+			if ( is_string( $filtered ) && '' !== trim( $filtered ) ) {
+				return $filtered;
 			}
 		}
-		return $this->get_default_error_message();
+
+		return $message;
+	}
+
+	/**
+	 * Standalone localized Chinese error-code whitelist mapping (used when Engine Manager is absent).
+	 *
+	 * @param string $code Machine error code.
+	 * @return string
+	 */
+	private function map_error_code_to_message( $code ) {
+		$norm = strtolower( trim( (string) $code ) );
+		if ( 0 === strpos( $norm, 'wpcaptcha_' ) ) {
+			$norm = substr( $norm, 10 );
+		}
+
+		$map = array(
+			'missing_token'              => '请先完成人机验证再提交。',
+			'l1_too_fast'                => '提交过快，请稍候再试。',
+			'l1_honeypot'                => '系统检测到异常提交，请刷新页面后重试。',
+			'l1_missing_timestamp'       => '验证会话已过期，请刷新页面后重试。',
+			'l1_invalid_timestamp'       => '验证会话已过期，请刷新页面后重试。',
+			'l1_invalid_signature'       => '验证会话已过期，请刷新页面后重试。',
+			'l1_future_timestamp'        => '验证会话已过期，请刷新页面后重试。',
+			'l1_missing_nonce'           => '验证会话已过期，请刷新页面后重试。',
+			'l1_invalid_nonce'           => '验证会话已过期，请刷新页面后重试。',
+			'upstream_unavailable'       => '验证服务暂时繁忙，请刷新重试。',
+			'upstream_timeout'           => '验证服务暂时繁忙，请刷新重试。',
+			'upstream_5xx'               => '验证服务暂时繁忙，请刷新重试。',
+			'upstream_unreachable'       => '验证服务暂时繁忙，请刷新重试。',
+			'http_client_missing'        => '验证服务暂时繁忙，请刷新重试。',
+			'circuit_open'               => '验证服务暂时繁忙，请刷新重试。',
+			'fallback_disabled'          => '验证服务暂时繁忙，请刷新重试。',
+			'low_score'                  => '当前提交未通过安全评估，请刷新后重试。',
+			'agent_blocked_by_filter'    => '当前请求被站点安全策略拦截。',
+			'invalid_token'              => '人机验证未通过，请刷新后重试。',
+			'token_too_large'            => '人机验证未通过，请刷新后重试。',
+			'invalid_token_encoding'     => '人机验证未通过，请刷新后重试。',
+			'invalid_response_signature' => '人机验证未通过，请刷新后重试。',
+			'verification_failed'        => '人机验证未通过，请刷新后重试。',
+			'missing_secret'             => '验证服务暂时繁忙，请刷新重试。',
+			'unknown_engine'             => '验证服务暂时繁忙，请刷新重试。',
+			'not_initialized'            => '验证服务暂时繁忙，请刷新重试。',
+		);
+
+		$msg = isset( $map[ $norm ] ) ? $map[ $norm ] : $this->get_default_error_message();
+		return function_exists( '__' ) ? __( $msg, 'wpcaptcha' ) : $msg;
 	}
 
 	/**
@@ -690,6 +875,19 @@ class WPCaptcha_Integration_Manager {
 		if ( '' !== $action ) {
 			$attrs['data-action'] = $action;
 		}
+		if ( class_exists( 'WPCaptcha_Interop', false ) && method_exists( 'WPCaptcha_Interop', 'get_ecosystem' ) ) {
+			$eco = WPCaptcha_Interop::get_ecosystem();
+			if ( is_object( $eco ) && method_exists( $eco, 'get_display' ) ) {
+				$disp = $eco->get_display();
+				if ( ! empty( $disp['whitelabel'] ) ) {
+					$attrs['data-whitelabel'] = 'true';
+					$brand_val                = isset( $disp['brand'] ) && is_scalar( $disp['brand'] ) ? trim( (string) $disp['brand'] ) : '';
+					if ( '' !== $brand_val && WPCaptcha_Ecosystem::DEFAULT_BRAND !== $brand_val ) {
+						$attrs['data-brand'] = $brand_val;
+					}
+				}
+			}
+		}
 
 		$parts = array();
 		foreach ( $attrs as $k => $v ) {
@@ -712,7 +910,7 @@ class WPCaptcha_Integration_Manager {
 	 * @return string
 	 */
 	private function get_default_error_message() {
-		$msg = 'Captcha verification failed. Please complete the challenge and try again.';
+		$msg = '人机验证未通过，请完成验证后重试。';
 		return function_exists( '__' ) ? __( $msg, 'wpcaptcha' ) : $msg;
 	}
 }

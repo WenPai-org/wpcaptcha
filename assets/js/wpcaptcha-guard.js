@@ -65,6 +65,8 @@
     var ep = attr(box, "data-wordyeah-endpoint"), fep = attr(box, "data-wordyeah-fallback-endpoint");
     var sk = attr(box, "data-wordyeah-sitekey") || (attr(box, "data-engine") === "wordyeah" ? attr(box, "data-sitekey") : "");
     var act = attr(box, "data-action"), ms = parseInt(attr(box, "data-timeout-ms", "3500"), 10) || 3500;
+    var wlRaw = attr(box, "data-whitelabel").toLowerCase(), isWl = wlRaw === "true" || wlRaw === "1";
+    var brand = attr(box, "data-brand");
 
     slot.innerHTML = "";
     var host = d.createElement("div");
@@ -75,6 +77,8 @@
     if (ep) host.setAttribute("data-endpoint", ep);
     if (fep) host.setAttribute("data-fallback-endpoint", fep);
     if (act) host.setAttribute("data-action", act);
+    if (isWl) host.setAttribute("data-whitelabel", "true");
+    if (brand) host.setAttribute("data-brand", brand);
     host.setAttribute("data-timeout-ms", String(ms));
     slot.appendChild(host);
     box._wyHost = host;
@@ -84,6 +88,8 @@
         host._wy = 1;
         var opts = { sitekey: sk, endpoint: ep, fallbackEndpoint: fep, timeoutMs: ms, inputName: "wordyeah_token" };
         if (act) opts.action = act;
+        if (isWl) opts.whitelabel = true;
+        if (brand) opts.brand = brand;
         w.wordyeahChallenge.render(host, opts);
       }
     };
@@ -184,12 +190,16 @@
   function reset(root) { var l = boxes(root); for (var i = 0; i < l.length; i++) resetBox(l[i]); }
 
   function bind() {
-    ["wpcf7invalid", "wpcf7mailsent", "wpcf7spam", "wpcf7mailfailed", "wpcf7reset", "wpformsAjaxSubmitCompleted", "wpformsAjaxSubmitFailed", "wpformsAjaxSubmitActionRequired", "checkout_error", "submit_success", "error"].forEach(function (ev) {
+    ["wpcf7invalid", "wpcf7mailsent", "wpcf7spam", "wpcf7mailfailed", "wpcf7reset", "wpformsAjaxSubmitCompleted", "wpformsAjaxSubmitFailed", "wpformsAjaxSubmitActionRequired", "checkout_error", "elementor/forms/error", "wpcaptcha:reset"].forEach(function (ev) {
       d.addEventListener(ev, function (e) {
         var t = e && e.target;
         if (t && t.nodeType === 1) reset(t);
         else if (ev === "checkout_error") reset(d);
       });
+    });
+    d.addEventListener("submit_success", function (e) {
+      var t = e && e.target;
+      if (t && t.nodeType === 1 && t.matches && t.matches(".elementor-form, form.elementor-form")) reset(t);
     });
     ["updated_checkout", "update_order_review", "elementor/popup/show"].forEach(function (ev) {
       d.addEventListener(ev, function () { init(d); reset(d); });

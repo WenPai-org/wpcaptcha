@@ -137,12 +137,12 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				'client_timeout_ms'                 => 3500,
 				'server_timeout_sec'                => 3,
 				'fail_open_l1'                      => true,
+				'circuit_breaker_enabled'           => true,
 				'circuit_breaker_threshold'         => 3,
 				'circuit_breaker_cooldown_sec'      => 60,
 				'enabled_forms'                     => array( 'login', 'register', 'lostpassword', 'comment' ),
 				'cf7_auto_inject'                   => true,
 				'keep_data_on_uninstall'            => false,
-				'wpcy_passport_auto_issue'          => false,
 			);
 		}
 
@@ -204,12 +204,6 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 			$current    = $this->get_all();
 			$merged     = array_merge( $current, $raw );
 			$sanitized  = self::sanitize( $merged );
-			if ( ! self::is_wpcy_active() ) {
-				$defaults                              = self::get_defaults();
-				$sanitized['wpcy_passport_auto_issue'] = array_key_exists( 'wpcy_passport_auto_issue', $stored_old )
-					? (bool) $stored_old['wpcy_passport_auto_issue']
-					: (bool) $defaults['wpcy_passport_auto_issue'];
-			}
 			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) ) {
 				$sanitized = WPCaptcha_Multisite_Store::enforce_subsite_save( $sanitized, $stored_old );
 			}
@@ -299,6 +293,10 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				? (bool) $input['fail_open_l1']
 				: $defaults['fail_open_l1'];
 
+			$out['circuit_breaker_enabled'] = isset( $input['circuit_breaker_enabled'] )
+				? (bool) $input['circuit_breaker_enabled']
+				: $defaults['circuit_breaker_enabled'];
+
 			$threshold = isset( $input['circuit_breaker_threshold'] ) ? (int) $input['circuit_breaker_threshold'] : $defaults['circuit_breaker_threshold'];
 			$out['circuit_breaker_threshold'] = max( 1, min( 10, $threshold ) );
 
@@ -340,10 +338,7 @@ if ( ! class_exists( 'WPCaptcha_Options' ) ) {
 				? (bool) $input['keep_data_on_uninstall']
 				: $defaults['keep_data_on_uninstall'];
 
-			$out['wpcy_passport_auto_issue'] = isset( $input['wpcy_passport_auto_issue'] )
-				? (bool) $input['wpcy_passport_auto_issue']
-				: $defaults['wpcy_passport_auto_issue'];
-
+			// Legacy key wpcy_passport_auto_issue is intentionally ignored and dropped on sanitize.
 			return $out;
 		}
 

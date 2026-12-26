@@ -321,7 +321,9 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 				'Runtime: WP ' . $snap['wp_version'] . ' / PHP ' . $snap['php_version'],
 				'Primary Engine: ' . $snap['primary_engine'] . ' (' . ( $snap['configured'] ? 'configured' : 'unconfigured' ) . ')',
 				'Fallback: ' . $snap['fallback_engine'],
+				'Circuit Breaker: ' . ( $snap['circuit_breaker_enabled'] ? 'enabled' : 'disabled' ),
 				'Fail-Open: ' . ( $snap['fail_open_l1'] ? 'enabled' : 'disabled' ),
+				'Login Bypass Constant: ' . ( $snap['login_bypass_constant'] ? 'active (WPCAPTCHA_DISABLE_LOGIN)' : 'inactive' ),
 				'Circuits: ' . ( ! empty( $snap['open_circuits'] ) ? 'open (' . implode( ',', $snap['open_circuits'] ) . ')' : 'closed' ),
 				'Protected Forms: ' . $forms_text,
 			);
@@ -367,10 +369,12 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 			$settings = $options->get_all();
 
 			$version         = defined( 'WPCAPTCHA_VERSION' ) ? (string) WPCAPTCHA_VERSION : '1.0.2';
-			$primary_engine  = isset( $settings['primary_engine'] ) ? (string) $settings['primary_engine'] : 'wordyeah';
-			$fallback_engine = isset( $settings['fallback_engine'] ) ? (string) $settings['fallback_engine'] : 'wordyeah';
-			$fail_open       = ! empty( $settings['fail_open_l1'] );
-			$enabled_forms   = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] )
+			$primary_engine          = isset( $settings['primary_engine'] ) ? (string) $settings['primary_engine'] : 'wordyeah';
+			$fallback_engine         = isset( $settings['fallback_engine'] ) ? (string) $settings['fallback_engine'] : 'wordyeah';
+			$fail_open               = ! empty( $settings['fail_open_l1'] );
+			$circuit_breaker_enabled = ! array_key_exists( 'circuit_breaker_enabled', $settings ) || ! empty( $settings['circuit_breaker_enabled'] );
+			$login_bypass_constant   = class_exists( 'WPCaptcha_Engine_Manager', false ) && WPCaptcha_Engine_Manager::is_login_disabled_by_constant();
+			$enabled_forms           = isset( $settings['enabled_forms'] ) && is_array( $settings['enabled_forms'] )
 				? array_values( $settings['enabled_forms'] )
 				: array();
 
@@ -428,21 +432,23 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 			}
 
 			return array(
-				'version'              => $version,
-				'primary_engine'       => $primary_engine,
-				'primary_label'        => $primary_label,
-				'fallback_engine'      => $fallback_engine,
-				'configured'           => $configured,
-				'fail_open_l1'         => $fail_open,
-				'open_circuits'        => $open_circuits,
-				'enabled_forms'        => $enabled_forms,
-				'enabled_forms_labels' => $form_labels,
-				'wp_version'           => self::wp_version(),
-				'php_version'          => PHP_VERSION,
-				'state'                => $state,
-				'status'               => $status,
-				'pill'                 => $pill,
-				'summary'              => $summary,
+				'version'                 => $version,
+				'primary_engine'          => $primary_engine,
+				'primary_label'           => $primary_label,
+				'fallback_engine'         => $fallback_engine,
+				'configured'              => $configured,
+				'fail_open_l1'            => $fail_open,
+				'circuit_breaker_enabled' => $circuit_breaker_enabled,
+				'login_bypass_constant'   => $login_bypass_constant,
+				'open_circuits'           => $open_circuits,
+				'enabled_forms'           => $enabled_forms,
+				'enabled_forms_labels'    => $form_labels,
+				'wp_version'              => self::wp_version(),
+				'php_version'             => PHP_VERSION,
+				'state'                   => $state,
+				'status'                  => $status,
+				'pill'                    => $pill,
+				'summary'                 => $summary,
 			);
 		}
 
@@ -588,10 +594,16 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 				}
 			}
 
+			$primary  = (string) $this->resolve_options()->get( 'primary_engine', 'wordyeah' );
+			$yielding = $active && 'wordyeah' === $primary;
+
 			return array(
-				'active' => $active,
-				'notice' => $active
-					? '检测到已启用独立无言验证插件，当前以无冲突兼容模式运行。'
+				'active'   => $active,
+				'yielding' => $yielding,
+				'notice'   => $active
+					? ( $yielding
+						? '已检测到独立无言验证插件并自动暂停重叠表单挂载，避免双框冲突。'
+						: '已检测到独立无言验证插件，当前主引擎非无言验证，请确认未对同一表单重复开启保护。' )
 					: '',
 			);
 		}
@@ -623,9 +635,11 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 
 			$fallback_text = 'wordyeah' === $snap['fallback_engine'] ? '无言验证兜底' : '已关闭';
 			$failopen_text = $snap['fail_open_l1'] ? '开启' : '关闭';
-			$circuit_text  = ! empty( $snap['open_circuits'] ) ? '熔断冷却中' : '正常闭合';
+			$circuit_text  = empty( $snap['circuit_breaker_enabled'] )
+				? '已关闭'
+				: ( ! empty( $snap['open_circuits'] ) ? '熔断冷却中' : '正常闭合' );
 
-			return array(
+			$items = array(
 				array(
 					'label' => '验证引擎',
 					'value' => $snap['primary_label'] . '（' . ( $snap['configured'] ? '已配置' : '待配置' ) . '）',
@@ -645,6 +659,16 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 					'value' => sprintf( 'WP %1$s / PHP %2$s', $snap['wp_version'], $snap['php_version'] ),
 				),
 			);
+
+			if ( ! empty( $snap['login_bypass_constant'] ) ) {
+				$items[] = array(
+					'label' => '应急逃生开关',
+					'value' => '已通过 WPCAPTCHA_DISABLE_LOGIN 跳过登录验证',
+					'tone'  => 'warn',
+				);
+			}
+
+			return $items;
 		}
 
 		/**

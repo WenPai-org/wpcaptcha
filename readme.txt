@@ -22,21 +22,21 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 * **Turnstile 与 reCAPTCHA.net 3.5 秒前端自动兜底**：支持 Cloudflare Turnstile 与 Google reCAPTCHA（默认使用官方 `recaptcha.net` 域名，严禁任何第三方反代）。当海外验证脚本在 3.5 秒内无法加载或超时，前端自动无缝切换至无言验证，不中断访客提交。
 * **3 秒服务端熔断与 Fail-Open L1 防锁死保护**：上游校验接口超时 3 秒即触发熔断计数，连续异常自动进入冷却期并切换至本地 Fail-Open L1 防线（蜜罐字段 + HMAC 签名最短提交时长校验 + WordPress Nonce），防止管理员与正常访客被锁在站点之外。
 * **5 大表单原生集成**：覆盖 WordPress 核心表单（登录、注册、找回密码、评论）、WooCommerce、Contact Form 7、WPForms 与 Elementor Pro Forms，并按需懒加载前端脚本。
-* **安全旁路机制**：自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
-* **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0 打造的 4 标签页（概览、引擎与灾备、表单防护、诊断与日志）控制台，内置双节点实时连通性探测、脱敏 JSON 配置导出与白标模式支持。
+* **安全旁路与防锁死逃生机制**：未配置密钥时自动安全放行不锁死登录入口；支持 `WPCAPTCHA_DISABLE_LOGIN` 常量应急绕过登录验证；自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
+* **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0（v0.19.1）打造的 4 标签页（概览、验证引擎、表单防护、诊断日志）控制台，内置活动引擎节点实时连通性探测、脱敏配置导出、卸载保留开关与前后台白标模式支持。
 * **开发者与自动化友好**：提供标准 `PLUGIN-INTEROP.md` PHP 公开接口、`wp wpcaptcha` WP-CLI 命令（`status`、`doctor`、`reset-circuit`）及 WordPress 7.0 Abilities API（`wpcaptcha/get-status`、`wpcaptcha/verify-token`）。
 
 = WenPai Ecosystem Compatibility =
 
 * Reads shared `wp-china-yes` site binding (`wenpai_site_binding`) in read-only mode for white-label branding and offline-safe entitlement caching (1h fresh + 72h grace).
-* Coexists cleanly with standalone `wordyeah-captcha` (`wordyeah-captcha-wp`) without class or option conflicts.
+* Coexists cleanly with standalone `wordyeah-captcha` (`wordyeah-captcha-wp`): automatically yields overlapping forms (`login`, `register`, `lostpassword`, `comment`, `woocommerce`, `cf7`, `wpforms`) when both use WordYeah, preventing duplicate widgets and one-time token deadlocks.
 
 == Installation ==
 
 1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.2.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
-2. 进入「文派验证」后台设置页面，在「引擎与灾备」标签页中确认主验证引擎（默认无言验证）与兜底策略，按需填写站点密钥。
+2. 进入「文派验证」后台设置页面，在「验证引擎」标签页中确认主验证引擎（默认无言验证）与兜底策略，填写站点公钥与服务端密钥。
 3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
-4. 在「诊断与日志」标签页点击「立即探测节点」，确认主备节点连通性正常。
+4. 在「诊断日志」标签页点击「探测节点」，确认当前启用引擎的节点连通性正常。
 
 == Frequently Asked Questions ==
 
@@ -48,9 +48,13 @@ WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在�
 
 不会。WPCaptcha 仅使用 Google 官方提供的 `recaptcha.net` 域名，绝不引入任何第三方反代服务。
 
+= 忘记密钥或误配置导致无法登录怎么办？ =
+
+未配置站点公钥或服务端密钥时，文派验证会自动跳过前台拦截，不会锁死登录入口。若已配置错误密钥需要临时应急绕过登录页验证，可在站点根目录 `wp-config.php` 中加入 `define( 'WPCAPTCHA_DISABLE_LOGIN', true );`，登录排查恢复后移除即可。
+
 = 卸载插件会删除文派生态的站点绑定信息吗？ =
 
-不会。`uninstall.php` 仅清理 WPCaptcha 自身的设置、统计计数器与熔断缓存，绝不会触碰 `wp-china-yes` 拥有的 `wenpai_site_binding` 选项。若希望保留插件配置，可在配置中启用 `keep_data_on_uninstall`。
+不会。`uninstall.php` 仅清理 WPCaptcha 自身的设置、统计计数器与熔断缓存，绝不会触碰 `wp-china-yes` 拥有的 `wenpai_site_binding` 选项。若希望保留插件配置，可在「诊断日志」中开启「卸载时保留配置与密钥」（对应 `keep_data_on_uninstall`）。
 
 = 如何通过 WP-CLI 排查故障或重置熔断器？ =
 
@@ -62,10 +66,10 @@ WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在�
 == Changelog ==
 
 = 1.0.2 =
-* Upgraded bundled dual-kernel `wenpai-admin-ui` (v0.16.1) and `wenpai-plugin-core` (v0.1.0), aligned pure-Chinese plugin header (`文派验证`), and wired `WPCaptcha_Updater` (`UpdaterClient`) and `WPCaptcha_Eco_Guard` (`EcoServiceGuard`).
-* Registered the `wenpai` category for WordPress 6.9+ Core Abilities API compatibility.
-* Refined admin console engine URL inputs, circuit breaker reset controls, and help links.
-* Added whitelist candidate packaging gates and refreshed `languages/wpcaptcha.pot` for v1.0.2.
+* Upgraded bundled dual-kernel `wenpai-admin-ui` (v0.19.1) and `wenpai-plugin-core` (v0.4.5), aligned pure-Chinese plugin header (`文派验证`), and wired `WPCaptcha_Updater` (`UpdaterClient`) and `WPCaptcha_Eco_Guard` (`EcoServiceGuard`).
+* Security & Anti-Lockout: fail-open safely when primary engine credentials are unconfigured, added `WPCAPTCHA_DISABLE_LOGIN` emergency escape constant, yielded overlapping forms automatically when standalone `wordyeah-captcha-wp` is active, removed dead `wpcy_passport_auto_issue` toggle, and localized all frontend verification errors into plain Chinese.
+* Admin & Diagnostics: dynamic active-engine node probe, honest Overview status for external engines and disabled fallback, real `circuit_breaker_enabled` boolean + aligned 1-10 threshold, frontend white-label propagation (`data-whitelabel` / `data-brand`), single-column Tools layout with `keep_data_on_uninstall` toggle, site-timezone `wp_date()` timestamps, and narrowed frontend guard reset listeners.
+* Registered the `wenpai` category for WordPress 6.9+ Core Abilities API compatibility, added whitelist candidate packaging gates, and refreshed `languages/wpcaptcha.pot`.
 
 = 1.0.1 =
 * Security: Removed `?wc-api=1` universal query bypass and unverified WooCommerce POST parameter bypasses; added internal per-request verified-flow guard.

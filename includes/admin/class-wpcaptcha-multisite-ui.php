@@ -83,10 +83,11 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 			return array(
 				'primary_engine'            => array( 'label' => '主验证引擎', 'meta' => '引擎路由' ),
 				'fallback_engine'           => array( 'label' => '客户端超时自动兜底', 'meta' => '引擎路由' ),
-				'wordyeah_site_key'         => array( 'label' => '无言 Sitekey', 'meta' => '无言凭证' ),
-				'wordyeah_secret_key'       => array( 'label' => '无言 Secret', 'meta' => '无言凭证' ),
+				'wordyeah_site_key'         => array( 'label' => '无言站点公钥', 'meta' => '无言凭证' ),
+				'wordyeah_secret_key'       => array( 'label' => '无言服务端密钥', 'meta' => '无言凭证' ),
 				'fail_open_l1'              => array( 'label' => '应急放行保护', 'meta' => '灾备防锁死' ),
-				'circuit_breaker_threshold' => array( 'label' => '服务端熔断保护', 'meta' => '灾备防锁死' ),
+				'circuit_breaker_enabled'   => array( 'label' => '服务端熔断保护', 'meta' => '灾备防锁死' ),
+				'circuit_breaker_threshold' => array( 'label' => '服务端熔断阈值', 'meta' => '灾备防锁死' ),
 				'recaptcha_use_cn_mirror'   => array( 'label' => 'recaptcha.net 国内镜像', 'meta' => '第三方引擎' ),
 				'enabled_forms'             => array( 'label' => '表单防护范围', 'meta' => '表单入口' ),
 			);
@@ -245,7 +246,7 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				wp_nonce_field( self::SAVE_ACTION );
 			}
 
-			Wenpai_Admin_UI::card_open( array( 'title' => '网络策略与子站菜单可见性', 'icon' => 'layers' ) );
+			Wenpai_Admin_UI::card_open( array( 'title' => '网络策略与子站菜单可见性', 'icon' => 'settings' ) );
 			echo Wenpai_Admin_UI::row_html( array(
 				'icon'         => 'shield-check',
 				'icon_style'   => 'bare',
@@ -262,7 +263,8 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 
 			$has_secret      = ! empty( $net['wordyeah_secret_key'] );
 			$fallback_on     = 'wordyeah' === (string) $net['fallback_engine'];
-			$cb_threshold    = isset( $net['circuit_breaker_threshold'] ) ? (int) $net['circuit_breaker_threshold'] : 3;
+			$cb_enabled      = ! array_key_exists( 'circuit_breaker_enabled', $net ) || ! empty( $net['circuit_breaker_enabled'] );
+			$cb_threshold    = isset( $net['circuit_breaker_threshold'] ) ? max( 1, min( 10, (int) $net['circuit_breaker_threshold'] ) ) : 3;
 			$cn_mirror_on    = ! empty( $net['recaptcha_use_cn_mirror'] );
 			$enabled_forms   = isset( $net['enabled_forms'] ) && is_array( $net['enabled_forms'] ) ? $net['enabled_forms'] : array();
 			$form_labels     = array(
@@ -296,13 +298,13 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 					. ' ' . self::network_lock_toggle_html( 'fallback_engine' ),
 			) );
 			Wenpai_Admin_UI::field_row( array(
-				'label'        => '无言 Sitekey',
+				'label'        => '无言站点公钥',
 				'for'          => 'wpcaptcha-net-wy-sitekey',
-				'control_html' => '<input type="text" id="wpcaptcha-net-wy-sitekey" name="wpcaptcha_net[wordyeah_site_key]" value="' . esc_attr( (string) $net['wordyeah_site_key'] ) . '" autocomplete="off" /> '
+				'control_html' => '<input type="text" id="wpcaptcha-net-wy-sitekey" name="wpcaptcha_net[wordyeah_site_key]" value="' . esc_attr( (string) $net['wordyeah_site_key'] ) . '" placeholder="wy_site_..." autocomplete="off" /> '
 					. self::network_lock_toggle_html( 'wordyeah_site_key' ),
 			) );
 			Wenpai_Admin_UI::field_row( array(
-				'label'        => '无言 Secret',
+				'label'        => '无言服务端密钥',
 				'for'          => 'wpcaptcha-net-wy-secret',
 				'desc'         => '留空保持已保存的密钥不变。',
 				'control_html' => Wenpai_Admin_UI::secret_input_html( array(
@@ -318,10 +320,15 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 					. ' ' . self::network_lock_toggle_html( 'fail_open_l1' ),
 			) );
 			Wenpai_Admin_UI::field_row( array(
+				'label'        => '服务端熔断保护',
+				'control_html' => self::switch_html( 'wpcaptcha-net-cb-enabled', 'wpcaptcha_net[circuit_breaker_enabled]', $cb_enabled )
+					. ' ' . self::network_lock_toggle_html( 'circuit_breaker_enabled' ),
+			) );
+			Wenpai_Admin_UI::field_row( array(
 				'label'        => '服务端熔断阈值',
 				'for'          => 'wpcaptcha-net-cb-threshold',
-				'desc'         => '连续失败次数达到阈值后进入熔断冷却（默认 3 次）。',
-				'control_html' => '<input type="number" id="wpcaptcha-net-cb-threshold" name="wpcaptcha_net[circuit_breaker_threshold]" min="1" max="20" value="' . esc_attr( (string) $cb_threshold ) . '" /> '
+				'desc'         => '连续失败次数达到阈值后进入熔断冷却（范围 1 至 10 次，默认 3 次）。',
+				'control_html' => '<input type="number" id="wpcaptcha-net-cb-threshold" name="wpcaptcha_net[circuit_breaker_threshold]" min="1" max="10" value="' . esc_attr( (string) $cb_threshold ) . '" /> '
 					. self::network_lock_toggle_html( 'circuit_breaker_threshold' ),
 			) );
 			Wenpai_Admin_UI::field_row( array(
@@ -364,6 +371,9 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 			}
 			if ( array_key_exists( 'fail_open_l1', $raw ) ) {
 				$raw['fail_open_l1'] = ! empty( $raw['fail_open_l1'] ) && '0' !== (string) $raw['fail_open_l1'];
+			}
+			if ( array_key_exists( 'circuit_breaker_enabled', $raw ) ) {
+				$raw['circuit_breaker_enabled'] = ! empty( $raw['circuit_breaker_enabled'] ) && '0' !== (string) $raw['circuit_breaker_enabled'];
 			}
 			if ( array_key_exists( 'recaptcha_use_cn_mirror', $raw ) ) {
 				$raw['recaptcha_use_cn_mirror'] = ! empty( $raw['recaptcha_use_cn_mirror'] ) && '0' !== (string) $raw['recaptcha_use_cn_mirror'];

@@ -107,6 +107,7 @@ Sanitized by `WPCaptcha_Options::sanitize()` with the following keys and default
 | `client_timeout_ms` | `int` | `3500` (`1000` to `15000`) |
 | `server_timeout_sec` | `int` | `3` (`1` to `10`) |
 | `fail_open_l1` | `bool` | `true` |
+| `circuit_breaker_enabled` | `bool` | `true` (when `false`, server circuit breaker is disabled) |
 | `circuit_breaker_threshold` | `int` | `3` (`1` to `10`) |
 | `circuit_breaker_cooldown_sec` | `int` | `60` (`10` to `600`) |
 | `enabled_forms` | `array` | `array( 'login', 'register', 'lostpassword', 'comment' )` |
@@ -147,7 +148,12 @@ Registered on `wp_abilities_api_init` when `wp_register_ability()` is available 
 
 ### Sibling Plugin: `wordyeah-captcha` (`wordyeah-captcha-wp`)
 - WPCaptcha uses dedicated `WPCaptcha_*` class prefixes and `wpcaptcha_*` function/option/transient prefixes to avoid symbol or storage collisions with standalone `wordyeah-captcha` (`wordyeah-captcha-wp`).
-- `WPCaptcha_Ecosystem::detect_sibling_wordyeah()` detects active sibling installations via `WORDYEAH_CAPTCHA_VERSION`, `class_exists( 'WordYeah_Captcha', false )`, or `active_plugins` and reports a non-blocking informational notice in diagnostics (`wp wpcaptcha doctor`) and admin overview.
+- When `WORDYEAH_CAPTCHA_VERSION` is active and WPCaptcha's `primary_engine` is `'wordyeah'`, WPCaptcha automatically yields overlapping forms (`login`, `register`, `lostpassword`, `comment`, `woocommerce`, `cf7`, `wpforms`) to avoid duplicate widgets and one-time `wordyeah_token` deadlocks, while continuing to protect non-overlapping integrations such as Elementor Pro.
+- `WPCaptcha_Ecosystem::detect_sibling_wordyeah()` detects active sibling installations via `WORDYEAH_CAPTCHA_VERSION`, `class_exists( 'WordYeah_Captcha', false )`, or `active_plugins` and reports the active coexistence yield status in diagnostics (`wp wpcaptcha doctor`) and admin overview.
+
+### Emergency Login Escape Hatch (`WPCAPTCHA_DISABLE_LOGIN`)
+- Defining `define( 'WPCAPTCHA_DISABLE_LOGIN', true );` in `wp-config.php` bypasses login captcha rendering and verification (`wp_login`, `woocommerce_login`) without disabling non-login form protection.
+- When the active primary engine has incomplete credentials (`! $engine->is_configured()`), WPCaptcha fails open safely across all forms and surfaces an admin-only setup warning banner.
 
 ### Shared `wp-china-yes` Binding (`wenpai_site_binding`)
 - WPCaptcha reads the shared `wenpai_site_binding` option (`site_id`, `bound`, `white_label`, `brand_name`) strictly in read-only mode to display WenPai ecosystem binding status and white-label branding.

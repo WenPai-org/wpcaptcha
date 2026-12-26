@@ -48,7 +48,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 		 * {@inheritdoc}
 		 */
 		public function get_label() {
-			return '无言验证 (WordYeah)';
+			return '无言验证';
 		}
 
 		/**
@@ -107,9 +107,12 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 			$action              = self::extract_action( $args );
 			$action_attr         = '' !== $action ? sprintf( ' data-action="%s"', self::esc_attr_safe( $action ) ) : '';
 			$local_attr          = '' !== $local_widget_url ? sprintf( ' data-local-widget-url="%s"', self::esc_attr_safe( $local_widget_url ) ) : '';
+			$wl_attr             = ! empty( $args['whitelabel'] ) ? ' data-whitelabel="true"' : '';
+			$brand_val           = isset( $args['brand'] ) && is_scalar( $args['brand'] ) ? trim( (string) $args['brand'] ) : '';
+			$brand_attr          = '' !== $brand_val ? sprintf( ' data-brand="%s"', self::esc_attr_safe( $brand_val ) ) : '';
 
 			return sprintf(
-				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-fallback-widget-url="%s"%s data-timeout-ms="%d"%s></div>',
+				'<div class="wpcaptcha-widget wpcaptcha-engine-wordyeah" data-engine="wordyeah" data-sitekey="%s" data-endpoint="%s" data-fallback-endpoint="%s" data-widget-url="%s" data-fallback-widget-url="%s"%s data-timeout-ms="%d"%s%s%s></div>',
 				self::esc_attr_safe( $site_key ),
 				self::esc_attr_safe( $endpoint ),
 				self::esc_attr_safe( $fallback_endpoint ),
@@ -117,7 +120,9 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				self::esc_attr_safe( $fallback_widget_url ),
 				$local_attr,
 				$timeout_ms,
-				$action_attr
+				$action_attr,
+				$wl_attr,
+				$brand_attr
 			);
 		}
 

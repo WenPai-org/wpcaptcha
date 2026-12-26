@@ -179,7 +179,9 @@ if ( ! function_exists( 'wpcaptcha_verify_token' ) ) {
 		if ( null === $manager ) {
 			return new WP_Error(
 				'wpcaptcha_not_initialized',
-				'WPCaptcha engine manager is not initialized.'
+				class_exists( 'WPCaptcha_Engine_Manager', false )
+					? WPCaptcha_Engine_Manager::localize_error_message( 'wpcaptcha_not_initialized' )
+					: '验证服务暂时繁忙，请刷新重试。'
 			);
 		}
 
@@ -193,7 +195,9 @@ if ( ! function_exists( 'wpcaptcha_verify_token' ) ) {
 
 		return new WP_Error(
 			'wpcaptcha_verification_failed',
-			'Captcha verification did not succeed.'
+			class_exists( 'WPCaptcha_Engine_Manager', false )
+				? WPCaptcha_Engine_Manager::localize_error_message( 'wpcaptcha_verification_failed' )
+				: '人机验证未通过，请刷新后重试。'
 		);
 	}
 }

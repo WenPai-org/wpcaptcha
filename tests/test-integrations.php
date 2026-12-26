@@ -355,10 +355,10 @@ $user_stub = (object) array( 'ID' => 42 );
 $res_ok    = apply_filters( 'authenticate', $user_stub, 'alice', 'secret' );
 assert_true( $res_ok === $user_stub, 'WP Login passes when verify_token returns true (Fail-Open safe)' );
 
-// Login Fail
+// Login Fail (P0-WPC-04: localized plain Chinese message, never raw English).
 $GLOBALS['mock_verify_response'] = new WP_Error( 'invalid_token', 'Token invalid' );
 $res_fail = apply_filters( 'authenticate', $user_stub, 'alice', 'secret' );
-assert_true( is_wp_error( $res_fail ) && 'Token invalid' === $res_fail->get_error_message(), 'WP Login blocks with WP_Error on verification failure' );
+assert_true( is_wp_error( $res_fail ) && '人机验证未通过，请刷新后重试。' === $res_fail->get_error_message(), 'WP Login blocks with localized Chinese WP_Error on verification failure' );
 
 // P0-4: Spoofing POST woocommerce-login-nonce MUST NOT bypass WP login captcha!
 $_POST['woocommerce-login-nonce'] = 'forged_nonce_value';
@@ -531,7 +531,7 @@ $ajax_handler = new class {
 };
 $GLOBALS['mock_verify_response'] = new WP_Error( 'el_err', 'Elementor captcha failed' );
 do_action( 'elementor_pro/forms/validation', new stdClass(), $ajax_handler );
-assert_true( count( $ajax_handler->errors ) === 1 && 'Elementor captcha failed' === $ajax_handler->errors[0], 'Elementor Pro validation adds ajax error on failure' );
+assert_true( count( $ajax_handler->errors ) === 1 && '人机验证未通过，请完成验证后重试。' === $ajax_handler->errors[0], 'Elementor Pro validation adds localized Chinese ajax error on failure' );
 
 /* -------------------------------------------------------------------------
  * 8. Frontend Asset Size & Policy Checks
@@ -552,6 +552,8 @@ assert_true( strpos( $js_code, 'callback: ok' ) !== false && strpos( $js_code, '
 assert_true( strpos( $js_code, 'grecaptcha.execute' ) !== false && strpos( $js_code, 'grecaptcha.render' ) !== false, 'P1-6: reCAPTCHA supports both v3 execute and v2 render' );
 assert_true( strpos( $js_code, 'inputName: "wordyeah_token"' ) !== false, 'P1-6: mountWordYeah passes inputName wordyeah_token' );
 assert_true( strpos( $js_code, 'wpcf7invalid' ) !== false && strpos( $js_code, 'updated_checkout' ) !== false && strpos( $js_code, 'wpformsAjaxSubmitFailed' ) !== false && strpos( $js_code, 'elementor/popup/show' ) !== false, 'P1-6: Guard JS binds AJAX reset listeners for CF7, WooCommerce, WPForms, and Elementor' );
+assert_true( strpos( $js_code, 'data-whitelabel' ) !== false && strpos( $js_code, 'opts.whitelabel = true' ) !== false && strpos( $js_code, 'data-brand' ) !== false, 'P1-WPC-09: Guard JS forwards data-whitelabel and data-brand to wordyeahChallenge.render' );
+assert_true( strpos( $js_code, '"submit_success", "error"' ) === false && strpos( $js_code, '"elementor/forms/error"' ) !== false, 'P2-WPC-15: Guard JS narrows global error event to namespaced plugin events' );
 preg_match_all( '/font-weight\s*:\s*([^;]+)/i', $css_code, $fw_matches );
 $all_fw_400 = ! empty( $fw_matches[1] ) && count( array_filter( $fw_matches[1], function ( $v ) { return '400' !== trim( $v ); } ) ) === 0;
 assert_true( $all_fw_400, 'Front CSS strictly enforces font-weight: 400' );

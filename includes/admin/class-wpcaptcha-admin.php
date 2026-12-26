@@ -42,6 +42,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				add_action( 'admin_menu', array( $this, 'register_menu' ) );
 				add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
 				add_action( 'admin_init', array( $this, 'handle_post_actions' ) );
+				add_action( 'admin_notices', array( $this, 'render_setup_admin_notice' ) );
 			}
 			if (
 				defined( 'WPCAPTCHA_FILE' )
@@ -65,6 +66,34 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 		public function get_options() { return $this->options; }
 		public function get_engine_manager() { return $this->engine_manager; }
 		public function get_ecosystem() { return $this->ecosystem; }
+
+		/**
+		 * Show a calm admin-only warning banner when credentials are missing or login bypass constant is active.
+		 *
+		 * @return void
+		 */
+		public function render_setup_admin_notice() {
+			if ( function_exists( 'current_user_can' ) && ! current_user_can( self::CAPABILITY ) ) {
+				return;
+			}
+			if ( $this->is_plugin_admin_screen() ) {
+				return;
+			}
+			$display = $this->ecosystem->get_display();
+			$brand   = (string) $display['brand'];
+			if ( WPCaptcha_Engine_Manager::is_login_disabled_by_constant() ) {
+				echo '<div class="notice notice-warning"><p>'
+					. esc_html( $brand . '：当前已通过 wp-config.php 中的 WPCAPTCHA_DISABLE_LOGIN 常量临时跳过登录验证，排查恢复后请及时移除。' )
+					. '</p></div>';
+				return;
+			}
+			if ( ! $this->engine_manager->is_active_engine_configured() ) {
+				$url = $this->get_tab_url( 'engines' );
+				echo '<div class="notice notice-warning"><p>'
+					. esc_html( $brand . '尚未配置站点公钥与服务端密钥。为防止锁定登录入口，前台表单验证已自动放行，请打开「验证引擎」完成配置。' )
+					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '配置验证引擎' ) . '</a></p></div>';
+			}
+		}
 
 		public function register_menu() {
 			if ( class_exists( 'WPCaptcha_Multisite_Store', false ) && WPCaptcha_Multisite_Store::should_hide_subsite_menu() ) {
@@ -259,7 +288,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				return null;
 			}
 			$action  = self::clean_key( $data['wpcaptcha_action'] );
-			$allowed = array( 'wpcaptcha_save_engines', 'wpcaptcha_save_forms', 'wpcaptcha_probe_nodes', 'wpcaptcha_reset_circuit', 'wpcaptcha_export_settings', 'wpcaptcha_reset_settings' );
+			$allowed = array( 'wpcaptcha_save_engines', 'wpcaptcha_save_forms', 'wpcaptcha_save_tools', 'wpcaptcha_probe_nodes', 'wpcaptcha_reset_circuit', 'wpcaptcha_export_settings', 'wpcaptcha_reset_settings' );
 			if ( ! in_array( $action, $allowed, true ) ) {
 				return null;
 			}
@@ -297,17 +326,25 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 
 		private function dispatch_action( $action, array $data ) {
 			if ( 'wpcaptcha_save_engines' === $action ) {
-				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证引擎设置已保存。', 'redirect_tab' => 'engines', 'settings' => $this->save_engines_settings( $data ) );
+				$saved = $this->save_engines_settings( $data );
+				if ( ! empty( $saved['swapped_sitekey'] ) ) {
+					return array( 'ok' => true, 'level' => 'warn', 'message' => '检测到站点公钥栏填写了服务端密钥前缀，已跳过公钥保存，请核对公钥与服务端密钥栏位。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
+				}
+				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证引擎设置已保存。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
 			}
 			if ( 'wpcaptcha_save_forms' === $action ) {
 				return array( 'ok' => true, 'level' => 'ok', 'message' => '表单防护开关已保存。', 'redirect_tab' => 'forms', 'settings' => $this->save_forms_settings( $data ) );
+			}
+			if ( 'wpcaptcha_save_tools' === $action ) {
+				$keep = ! empty( $data['keep_data_on_uninstall'] ) && '0' !== (string) $data['keep_data_on_uninstall'];
+				return array( 'ok' => true, 'level' => 'ok', 'message' => '卸载保留设置已保存。', 'redirect_tab' => 'tools', 'settings' => $this->options->update( array( 'keep_data_on_uninstall' => $keep ) ) );
 			}
 			if ( 'wpcaptcha_probe_nodes' === $action ) {
 				$probe = $this->run_node_probe();
 				return array(
 					'ok'           => true,
 					'level'        => $probe['all_ok'] ? 'ok' : 'warn',
-					'message'      => $probe['all_ok'] ? '双节点连通性探测完成，主备节点均可达。' : '节点探测完成，部分节点存在异常，请查看下方详情。',
+					'message'      => $probe['all_ok'] ? '节点连通性探测完成，当前启用节点均可达。' : '节点探测完成，部分节点存在异常，请查看下方详情。',
 					'redirect_tab' => 'tools',
 					'probe'        => $probe,
 				);
@@ -340,35 +377,47 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			$unslash = static function ( $val ) {
 				return function_exists( 'wp_unslash' ) ? (string) wp_unslash( $val ) : (string) $val;
 			};
+			$swapped_sitekey = false;
+			$wy_sitekey_raw  = isset( $data['wordyeah_site_key'] ) ? trim( $unslash( $data['wordyeah_site_key'] ) ) : '';
+			$wy_sitekey_low  = strtolower( $wy_sitekey_raw );
+			foreach ( array( 'wy_sk_', 'sk_', 'wy_secret_', 'secret_' ) as $forbidden_prefix ) {
+				if ( '' !== $wy_sitekey_raw && 0 === strpos( $wy_sitekey_low, $forbidden_prefix ) ) {
+					$swapped_sitekey = true;
+					break;
+				}
+			}
+
 			$payload = array(
 				'primary_engine'          => isset( $data['primary_engine'] ) ? $unslash( $data['primary_engine'] ) : 'wordyeah',
 				'fallback_engine'         => ! empty( $data['client_fallback'] ) && '0' !== (string) $data['client_fallback'] ? 'wordyeah' : 'none',
 				'fail_open_l1'            => ! empty( $data['fail_open_l1'] ) && '0' !== (string) $data['fail_open_l1'],
 				'recaptcha_use_cn_mirror' => ! empty( $data['recaptcha_use_cn_mirror'] ) && '0' !== (string) $data['recaptcha_use_cn_mirror'],
-				'wordyeah_site_key'       => isset( $data['wordyeah_site_key'] ) ? $unslash( $data['wordyeah_site_key'] ) : '',
 				'turnstile_site_key'      => isset( $data['turnstile_site_key'] ) ? $unslash( $data['turnstile_site_key'] ) : '',
 				'recaptcha_site_key'      => isset( $data['recaptcha_site_key'] ) ? $unslash( $data['recaptcha_site_key'] ) : '',
 			);
+			if ( ! $swapped_sitekey && array_key_exists( 'wordyeah_site_key', $data ) ) {
+				$payload['wordyeah_site_key'] = $wy_sitekey_raw;
+			}
 			foreach ( array( 'wordyeah_endpoint', 'wordyeah_fallback_endpoint', 'wordyeah_verify_endpoint', 'wordyeah_fallback_verify_endpoint', 'wordyeah_widget_url', 'wordyeah_fallback_widget_url', 'recaptcha_mode' ) as $key ) {
 				if ( isset( $data[ $key ] ) ) {
 					$payload[ $key ] = $unslash( $data[ $key ] );
 				}
 			}
-			if ( isset( $data['circuit_breaker_enabled'] ) ) {
-				$payload['circuit_breaker_threshold'] = '0' === (string) $data['circuit_breaker_enabled'] ? 10 : 3;
+			if ( array_key_exists( 'circuit_breaker_enabled', $data ) ) {
+				$payload['circuit_breaker_enabled'] = ! empty( $data['circuit_breaker_enabled'] ) && '0' !== (string) $data['circuit_breaker_enabled'];
 			}
-			$wpcy_active = class_exists( 'Wenpai_Admin_UI', false ) && method_exists( 'Wenpai_Admin_UI', 'is_required_plugin_active' )
-				? Wenpai_Admin_UI::is_required_plugin_active( 'wp-china-yes' )
-				: WPCaptcha_Options::is_wpcy_active();
-			if ( $wpcy_active && isset( $data['wpcy_passport_auto_issue'] ) ) {
-				$payload['wpcy_passport_auto_issue'] = ! empty( $data['wpcy_passport_auto_issue'] ) && '0' !== (string) $data['wpcy_passport_auto_issue'];
+			if ( isset( $data['circuit_breaker_threshold'] ) && '' !== trim( $unslash( $data['circuit_breaker_threshold'] ) ) ) {
+				$payload['circuit_breaker_threshold'] = (int) $unslash( $data['circuit_breaker_threshold'] );
 			}
 			foreach ( WPCaptcha_Options::get_secret_keys() as $secret_key ) {
 				if ( isset( $data[ $secret_key ] ) && '' !== trim( $unslash( $data[ $secret_key ] ) ) ) {
 					$payload[ $secret_key ] = trim( $unslash( $data[ $secret_key ] ) );
 				}
 			}
-			return $this->options->update( $payload );
+			return array(
+				'settings'        => $this->options->update( $payload ),
+				'swapped_sitekey' => $swapped_sitekey,
+			);
 		}
 
 		private function save_forms_settings( array $data ) {
@@ -383,70 +432,16 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 		}
 
 		/**
-		 * Build dynamic /healthz probe targets from configured WordYeah endpoints.
+		 * Build dynamic probe targets from active primary and fallback engines.
 		 *
 		 * @return array
 		 */
 		public function get_probe_targets() {
-			$settings     = $this->options->get_all();
-			$primary_src  = ! empty( $settings['wordyeah_verify_endpoint'] ) ? (string) $settings['wordyeah_verify_endpoint'] : (string) $settings['wordyeah_endpoint'];
-			$fallback_src = ! empty( $settings['wordyeah_fallback_verify_endpoint'] ) ? (string) $settings['wordyeah_fallback_verify_endpoint'] : (string) $settings['wordyeah_fallback_endpoint'];
-
-			$primary  = self::build_healthz_target( $primary_src, 'https://captcha.wenpai.net/healthz', '无言主节点' );
-			$fallback = self::build_healthz_target( $fallback_src, 'https://captcha.wuyan.org/healthz', '无言备用节点' );
-
-			$targets = array( $primary );
-			if ( $fallback['url'] !== $primary['url'] ) {
-				$targets[] = $fallback;
-			}
-			return $targets;
-		}
-
-		private static function build_healthz_target( $endpoint_url, $default_url, $role_label ) {
-			$parts = parse_url( (string) $endpoint_url );
-			if ( is_array( $parts ) && ! empty( $parts['scheme'] ) && ! empty( $parts['host'] ) ) {
-				$port = ! empty( $parts['port'] ) ? ':' . (int) $parts['port'] : '';
-				$host = (string) $parts['host'];
-				$url  = $parts['scheme'] . '://' . $host . $port . '/healthz';
-				return array(
-					'label' => $host . '（' . $role_label . '）',
-					'url'   => $url,
-				);
-			}
-			$fallback_host = (string) parse_url( $default_url, PHP_URL_HOST );
-			return array(
-				'label' => $fallback_host . '（' . $role_label . '）',
-				'url'   => $default_url,
-			);
+			return WPCaptcha_Admin_Tools::get_probe_targets( $this );
 		}
 
 		private function run_node_probe() {
-			$targets = $this->get_probe_targets();
-			$timeout = max( 1, (int) $this->options->get( 'server_timeout_sec', 3 ) );
-			$nodes   = array();
-			$all_ok  = true;
-			foreach ( $targets as $target ) {
-				$start = microtime( true );
-				// wenpai-lint-disable-next-line no-sync-http-on-render -- POST-only node probe invoked from handle_post_actions().
-					$resp  = function_exists( 'wp_remote_get' ) ? wp_remote_get( $target['url'], array( 'timeout' => $timeout ) ) : null;
-				$ms    = (int) round( ( microtime( true ) - $start ) * 1000 );
-				if ( null === $resp || ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) ) {
-					$raw_err = is_object( $resp ) && method_exists( $resp, 'get_error_message' ) ? (string) $resp->get_error_message() : '';
-					$err     = WPCaptcha_Admin_Tools::human_transport_error( $raw_err, $timeout );
-					$all_ok  = false;
-					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => 0, 'latency_ms' => $ms, 'ok' => false, 'state' => 'bad', 'state_label' => '不可达', 'detail' => sprintf( '%s · %dms', $err, $ms ) );
-				} else {
-					$code    = function_exists( 'wp_remote_retrieve_response_code' ) ? (int) wp_remote_retrieve_response_code( $resp ) : 0;
-					$ok      = $code >= 200 && $code < 300;
-					$all_ok  = $all_ok && $ok;
-					$nodes[] = array( 'label' => $target['label'], 'url' => $target['url'], 'code' => $code, 'latency_ms' => $ms, 'ok' => $ok, 'state' => $ok ? 'ok' : 'bad', 'state_label' => $ok ? '正常' : '异常', 'detail' => sprintf( 'HTTP %d · %dms', $code, $ms ) );
-				}
-			}
-			$result = array( 'checked_at' => gmdate( 'Y-m-d H:i:s' ) . ' UTC', 'all_ok' => $all_ok, 'nodes' => $nodes, 'doctor' => WPCaptcha_CLI::run_doctor( false ) );
-			if ( function_exists( 'set_transient' ) ) {
-				set_transient( self::PROBE_TRANSIENT, $result, 600 );
-			}
-			return $result;
+			return WPCaptcha_Admin_Tools::run_node_probe( $this );
 		}
 
 		private function set_flash_notice( $level, $message ) {

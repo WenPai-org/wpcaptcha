@@ -89,6 +89,10 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'open'  => false,
 					'steps' => array(
 						array(
+							'title' => '未配置密钥自动安全放行',
+							'body'  => '初次启用尚未填写站点公钥与服务端密钥时，前台表单会自动跳过验证拦截，不会锁定登录或评论入口。',
+						),
+						array(
 							'title' => '客户端 3.5 秒超时兜底',
 							'body'  => '当主引擎为 Turnstile 或 reCAPTCHA.net 且前台脚本加载超时，会自动切换至无言验证，避免表单卡死。',
 						),
@@ -98,7 +102,11 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 						),
 						array(
 							'title' => '本地应急放行',
-							'body'  => '上游熔断期间，开启应急放行后会启用本地蜜罐、提交计时与 Nonce 校验，继续拦截基础机器人并保障正常访客提交。',
+							'body'  => '上游熔断期间，开启应急放行后会启用本地蜜罐、提交计时与临时校验令牌，继续拦截基础机器人并保障正常访客提交。',
+						),
+						array(
+							'title' => '应急登录逃生开关（WPCAPTCHA_DISABLE_LOGIN）',
+							'body'  => '如因密钥误填或网络异常需要临时绕过登录页验证，可在站点根目录 wp-config.php 中加入 define( \'WPCAPTCHA_DISABLE_LOGIN\', true ); 即可直接放行登录；恢复正常后请及时移除。',
 						),
 					),
 				),
@@ -117,8 +125,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 							'body'  => '不会。文章评论防护默认只对未登录访客生效。',
 						),
 						array(
-							'title' => '导出的 JSON 配置是否包含密钥？',
-							'body'  => '不包含。导出前会自动移除全部 Secret 字段，可直接用于跨站迁移或问题排查。',
+							'title' => '导出的脱敏配置是否包含密钥？',
+							'body'  => '不包含。导出前会自动移除全部服务端密钥，可直接用于跨站迁移或问题排查。',
 						),
 					),
 				),
