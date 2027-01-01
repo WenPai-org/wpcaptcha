@@ -1,0 +1,13 @@
+{
+  "$schema": "https://bisheng.wenpai.org/schemas/plugin-v1.schema.json",
+  "schemaVersion": 1,
+  "plugin": {
+    "slug": "wpcaptcha",
+    "name": "文派验证",
+    "version": "1.0.2",
+    "textDomain": "wpcaptcha"
+  },
+  "surfaces": {
+    "mode": "backend_only"
+  }
+}
