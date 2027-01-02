@@ -335,7 +335,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 				'icon'      => 'info',
 				'items'     => $items,
 				'copy_text' => implode( "\n", $copy_lines ),
-				'note'      => '仅包含版本号、主引擎类型、防护表单范围与灾备状态，不含站点密钥或服务端密钥。',
+				'note'      => '仅包含版本号、默认验证服务、防护表单范围与灾备状态，不含站点密钥或服务端密钥。',
 			);
 		}
 
@@ -603,7 +603,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 				'notice'   => $active
 					? ( $yielding
 						? '已检测到独立无言验证插件并自动暂停重叠表单挂载，避免双框冲突。'
-						: '已检测到独立无言验证插件，当前主引擎非无言验证，请确认未对同一表单重复开启保护。' )
+						: '已检测到独立无言验证插件，当前验证服务非无言验证，请确认未对同一表单重复开启保护。' )
 					: '',
 			);
 		}
@@ -641,7 +641,7 @@ if ( ! class_exists( 'WPCaptcha_Ecosystem' ) ) {
 
 			$items = array(
 				array(
-					'label' => '验证引擎',
+					'label' => '验证服务',
 					'value' => $snap['primary_label'] . '（' . ( $snap['configured'] ? '已配置' : '待配置' ) . '）',
 					'tone'  => $snap['configured'] ? 'ok' : 'warn',
 				),

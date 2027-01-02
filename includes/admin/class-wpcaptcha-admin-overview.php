@@ -68,7 +68,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 				Wenpai_Admin_UI::row( array(
 					'icon'  => 'server',
 					'state' => 'bad',
-					'title' => '熔断引擎：' . self::engine_label( $id ),
+					'title' => '已熔断：' . self::engine_label( $id ),
 					'desc'  => sprintf( '连续失败 %d 次（%s），冷却剩余 %d 秒。', (int) $cb['consecutive_failures'], $reason, (int) $cb['cooldown_remaining_s'] ),
 					'pill'  => array( 'text' => '熔断中', 'state' => 'bad' ),
 				) );
@@ -89,7 +89,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 				'meta'    => '确认网络恢复后可在诊断页提前复位熔断器。',
 				'actions' => array(
 					array( 'label' => '诊断日志', 'href' => $admin->get_tab_url( 'tools' ), 'variant' => 'primary' ),
-					array( 'label' => '验证引擎', 'href' => $admin->get_tab_url( 'engines' ), 'variant' => 'ghost' ),
+					array( 'label' => '验证服务', 'href' => $admin->get_tab_url( 'engines' ), 'variant' => 'ghost' ),
 				),
 			) );
 			Wenpai_Admin_UI::card_close();
@@ -100,8 +100,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			Wenpai_Admin_UI::empty_state( array(
 				'icon'   => 'shield-check',
 				'text'   => '尚未配置验证码站点密钥',
-				'meta'   => '未配置密钥期间将自动安全放行，不会锁定登录或评论；在「验证引擎」中填写站点公钥与服务端密钥即可开启防护。',
-				'action' => array( 'label' => '配置引擎', 'variant' => 'primary', 'href' => $admin->get_tab_url( 'engines' ) ),
+				'meta'   => '未配置密钥期间将自动安全放行，不会锁定登录或评论；在「验证服务」中填写站点公钥与服务端密钥即可开启防护。',
+				'action' => array( 'label' => '配置验证服务', 'variant' => 'primary', 'href' => $admin->get_tab_url( 'engines' ) ),
 			) );
 			Wenpai_Admin_UI::card_close();
 
@@ -133,12 +133,12 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			Wenpai_Admin_UI::row( array(
 				'icon_html' => WPCaptcha_Admin::brand_mark_svg(),
 				'state'     => 'ok',
-				'title'     => '当前主引擎：' . self::engine_label( $primary ),
+				'title'     => '当前验证服务：' . self::engine_label( $primary ),
 				'tip'       => 'wordyeah' === $primary
 					? '无言验证国内直连加载，无需额外外部代理，内置主备双节点容灾。'
 					: ( 'wordyeah' === $fallback
-						? '当外部引擎脚本加载超过 3.5 秒时，客户端自动降级至无言验证，防止表单卡死。'
-						: '当前仅使用外部主引擎，未开启无言验证超时兜底。' ),
+						? '当第三方服务脚本加载超过 3.5 秒时，客户端自动降级至无言验证，防止表单卡死。'
+						: '当前仅使用第三方服务，未开启无言验证超时兜底。' ),
 				'pill'      => array( 'text' => '运行中', 'state' => 'ok' ),
 			) );
 
@@ -185,9 +185,9 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 			) );
 			Wenpai_Admin_UI::card_foot( array(
 				'start'   => true,
-				'meta'    => '主引擎、兜底策略与密钥可在「验证引擎」中调整。',
+				'meta'    => '默认验证服务、兜底策略与密钥可在「验证服务」中调整。',
 				'actions' => array(
-					array( 'label' => '验证引擎', 'href' => $admin->get_tab_url( 'engines' ), 'variant' => 'ghost' ),
+					array( 'label' => '验证服务', 'href' => $admin->get_tab_url( 'engines' ), 'variant' => 'ghost' ),
 					array( 'label' => '诊断日志', 'href' => $admin->get_tab_url( 'tools' ), 'variant' => 'ghost' ),
 				),
 			) );
@@ -280,7 +280,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Overview' ) ) {
 						'state' => 'warn',
 						'title' => '同源验证插件检测',
 						'desc'  => ! empty( $sibling['notice'] ) ? (string) $sibling['notice'] : '已检测到独立无言验证插件并自动暂停重叠表单挂载，避免双框冲突。',
-						'tip'   => '两款插件同时挂载无言验证会争夺一次性验证票据；如需统一由本插件管理多引擎，请在「插件」页停用独立无言验证插件。',
+						'tip'   => '两款插件同时挂载无言验证会争夺一次性验证票据；如需由本插件统一管理多种验证服务，请在「插件」页停用独立无言验证插件。',
 						'pill'  => array( 'text' => $is_yielding ? '已暂停重叠表单' : '共存提醒', 'state' => 'warn' ),
 					) );
 				}

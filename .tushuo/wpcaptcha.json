@@ -14,8 +14,8 @@
   "shots": [
     {
       "name": "overview",
-      "title": "查看验证码引擎运行状态与近 7 日核验统计",
-      "caption": "进入文派验证概览页，可直观确认主引擎运行状态、主备双活节点、熔断防锁死策略与近 7 日核验吞吐。",
+      "title": "查看验证服务运行状态与近 7 日核验统计",
+      "caption": "进入文派验证概览页，可直观确认当前验证服务运行状态、主备双活节点、熔断防锁死策略与近 7 日核验吞吐。",
       "do": [
         {
           "waitFor": "#wpcaptcha-overview-metrics",
@@ -26,7 +26,7 @@
         {
           "n": 1,
           "sel": "#wpcaptcha-overview-ecosystem",
-          "label": "确认主验证引擎、双活节点与熔断器状态"
+          "label": "确认默认验证服务、双活节点与熔断状态"
         },
         {
           "n": 2,
@@ -42,8 +42,8 @@
     },
     {
       "name": "engines-and-failover",
-      "title": "配置主验证引擎、超时自动兜底与熔断策略",
-      "caption": "切换至引擎与灾备页签，默认启用国内直连的无言验证，也可按需组合 Turnstile 或 reCAPTCHA.net 并开启 3.5 秒超时兜底。",
+      "title": "配置默认验证服务、超时自动兜底与熔断策略",
+      "caption": "切换至验证服务页签，默认启用国内直连的无言验证，也可按需组合 Turnstile 或 reCAPTCHA.net 并开启 3.5 秒超时兜底。",
       "do": [
         {
           "click": "a[href*=\"tab=engines\"]"

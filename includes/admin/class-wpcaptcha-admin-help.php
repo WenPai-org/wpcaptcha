@@ -29,8 +29,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 			$quick_links = array(
 				array(
 					'icon'  => 'server',
-					'title' => '配置引擎与密钥',
-					'desc'  => '选择主验证引擎并设置超时兜底与熔断阈值',
+					'title' => '配置验证服务与密钥',
+					'desc'  => '选择默认验证服务并设置超时兜底与熔断阈值',
 					'href'  => $admin->get_tab_url( 'engines' ),
 				),
 				array(
@@ -69,8 +69,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 					'open'  => true,
 					'steps' => array(
 						array(
-							'title' => '选择主验证引擎并填写密钥',
-							'body'  => '在「验证引擎」中填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
+							'title' => '选择默认验证服务并填写密钥',
+							'body'  => '在「验证服务」中填写无言验证站点公钥与服务端密钥，也可切换为 Cloudflare Turnstile 或 Google reCAPTCHA.net。',
 						),
 						array(
 							'title' => '开启需要防护的表单入口',
@@ -94,7 +94,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Help' ) ) {
 						),
 						array(
 							'title' => '客户端 3.5 秒超时兜底',
-							'body'  => '当主引擎为 Turnstile 或 reCAPTCHA.net 且前台脚本加载超时，会自动切换至无言验证，避免表单卡死。',
+							'body'  => '当默认验证服务为 Turnstile 或 reCAPTCHA.net 且前台脚本加载超时，会自动切换至无言验证，避免表单卡死。',
 						),
 						array(
 							'title' => '服务端 3 秒熔断保护',

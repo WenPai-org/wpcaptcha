@@ -145,7 +145,7 @@ if ( ! class_exists( 'WPCaptcha_Telemetry', false ) ) {
 			return array(
 				'version' => defined( 'WPCAPTCHA_VERSION' ) ? (string) WPCAPTCHA_VERSION : '1.0.2',
 				'health'  => $has_key ? 'ok' : 'warn',
-				'summary' => sprintf( '主引擎 %s · %s', $primary, $has_key ? '已配置' : '待配置' ),
+				'summary' => sprintf( '默认服务 %s · %s', $primary, $has_key ? '已配置' : '待配置' ),
 				'details' => array(
 					'primary_engine' => $primary,
 					'fail_open_l1'   => ! empty( $opts['fail_open_l1'] ),
@@ -158,7 +158,7 @@ if ( ! class_exists( 'WPCaptcha_Telemetry', false ) ) {
 			return array(
 				'status'       => 'ok' === $diag['health'] ? 'ok' : 'warn',
 				'summary'      => (string) $diag['summary'],
-				'action_label' => '引擎与灾备',
+				'action_label' => '服务与容灾',
 				'action_url'   => function_exists( 'admin_url' ) ? admin_url( 'options-general.php?page=wpcaptcha&tab=engines' ) : '',
 			);
 		}

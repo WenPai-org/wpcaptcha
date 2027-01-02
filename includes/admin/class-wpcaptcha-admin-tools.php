@@ -74,7 +74,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 					);
 				} else {
 					$targets[] = array(
-						'label'  => 'Cloudflare Turnstile（主引擎脚本）',
+						'label'  => 'Cloudflare Turnstile（前端验证脚本）',
 						'url'    => WPCaptcha_Engine_Turnstile::WIDGET_SCRIPT_URL,
 						'method' => 'GET',
 						'engine' => 'turnstile',
@@ -101,7 +101,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 						? $rc_eng->get_script_url()
 						: ( $use_cn ? WPCaptcha_Engine_Recaptcha::CN_SCRIPT_URL : WPCaptcha_Engine_Recaptcha::GLOBAL_SCRIPT_URL );
 					$targets[]  = array(
-						'label'  => $rc_name . '（主引擎脚本）',
+						'label'  => $rc_name . '（前端验证脚本）',
 						'url'    => $script_url,
 						'method' => 'GET',
 						'engine' => 'recaptcha',
@@ -331,7 +331,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 						'need_apply' => true,
 						'attrs'      => array_merge(
 							array( 'aria-describedby' => 'wpcaptcha-circuit-gate-text' ),
-							WPCaptcha_Admin::confirm_attrs_array( '确定清空所有引擎的熔断状态并重新启用主节点？', array( 'title' => '确认重置熔断器', 'ok_label' => '确认重置' ) )
+							WPCaptcha_Admin::confirm_attrs_array( '确定清空全部验证服务的熔断状态并重新启用主节点？', array( 'title' => '确认重置熔断器', 'ok_label' => '确认重置' ) )
 						),
 					),
 				),
@@ -393,7 +393,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 			}
 			Wenpai_Admin_UI::gate( array(
 				'name'    => 'wpcaptcha_reset_settings_gate',
-				'label'   => '确认清空已保存的密钥、引擎与表单防护开关并恢复默认',
+				'label'   => '确认清空已保存的密钥、验证服务与表单防护开关并恢复默认',
 				'text_id' => 'wpcaptcha-reset-gate-text',
 				'note'    => '此操作将清除全部已保存密钥，建议先导出配置备份。',
 			) );
@@ -406,7 +406,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Tools' ) ) {
 						'need_apply' => true,
 						'attrs'      => array_merge(
 							array( 'aria-describedby' => 'wpcaptcha-reset-gate-text' ),
-							WPCaptcha_Admin::confirm_attrs_array( '恢复默认将重置主引擎、兜底策略、密钥与所有表单防护开关，此操作不可撤销。', array( 'title' => '恢复默认设置', 'ok_label' => '确认恢复' ) )
+							WPCaptcha_Admin::confirm_attrs_array( '恢复默认将重置默认验证服务、兜底策略、密钥与所有表单防护开关，此操作不可撤销。', array( 'title' => '恢复默认设置', 'ok_label' => '确认恢复' ) )
 						),
 					),
 				),

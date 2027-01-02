@@ -81,14 +81,14 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 
 		public static function lock_catalog() {
 			return array(
-				'primary_engine'            => array( 'label' => '主验证引擎', 'meta' => '引擎路由' ),
-				'fallback_engine'           => array( 'label' => '客户端超时自动兜底', 'meta' => '引擎路由' ),
+				'primary_engine'            => array( 'label' => '默认验证服务', 'meta' => '服务路由' ),
+				'fallback_engine'           => array( 'label' => '客户端超时自动兜底', 'meta' => '服务路由' ),
 				'wordyeah_site_key'         => array( 'label' => '无言站点公钥', 'meta' => '无言凭证' ),
 				'wordyeah_secret_key'       => array( 'label' => '无言服务端密钥', 'meta' => '无言凭证' ),
 				'fail_open_l1'              => array( 'label' => '应急放行保护', 'meta' => '灾备防锁死' ),
 				'circuit_breaker_enabled'   => array( 'label' => '服务端熔断保护', 'meta' => '灾备防锁死' ),
 				'circuit_breaker_threshold' => array( 'label' => '服务端熔断阈值', 'meta' => '灾备防锁死' ),
-				'recaptcha_use_cn_mirror'   => array( 'label' => 'recaptcha.net 国内镜像', 'meta' => '第三方引擎' ),
+				'recaptcha_use_cn_mirror'   => array( 'label' => 'recaptcha.net 国内镜像', 'meta' => '第三方服务' ),
 				'enabled_forms'             => array( 'label' => '表单防护范围', 'meta' => '表单入口' ),
 			);
 		}
@@ -231,7 +231,7 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 			);
 
 			Wenpai_Admin_Shell::open( $shell );
-			Wenpai_Admin_Shell::page_head( '文派多站点配置', '统一配置全网默认引擎、灾备策略与字段锁定。' );
+			Wenpai_Admin_Shell::page_head( '文派多站点配置', '统一配置全网默认服务、灾备策略与字段锁定。' );
 
 			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only query flag.
 			if ( ! empty( $_GET['updated'] ) ) {
@@ -251,7 +251,7 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				'icon'         => 'shield-check',
 				'icon_style'   => 'bare',
 				'title'        => '启用文派多站点默认配置',
-				'desc'         => '开启后，各子站默认继承下方人机验证引擎与防锁死策略。',
+				'desc'         => '开启后，各子站默认继承下方人机验证服务与防锁死策略。',
 				'control_html' => self::switch_html( 'wpcaptcha_network_enabled', 'wpcaptcha_network_enabled', $net_enabled ),
 			) );
 			if ( method_exists( 'Wenpai_Admin_UI', 'network_hide_subsite_menu_row' ) ) {
@@ -278,13 +278,13 @@ if ( ! class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				'elementor'    => 'Elementor Pro',
 			);
 
-			Wenpai_Admin_UI::card_open( array( 'title' => '全网默认引擎与字段锁定', 'icon' => 'server' ) );
+			Wenpai_Admin_UI::card_open( array( 'title' => '全网默认服务与字段锁定', 'icon' => 'server' ) );
 			Wenpai_Admin_UI::field_row( array(
-				'label'        => '主验证引擎',
+				'label'        => '默认验证服务',
 				'control_html' => Wenpai_Admin_UI::seg_radio_html( array(
 					'name'  => 'wpcaptcha_net[primary_engine]',
 					'value' => (string) $net['primary_engine'],
-					'label' => '主验证引擎',
+					'label' => '默认验证服务',
 					'items' => array(
 						'wordyeah'  => '无言验证',
 						'turnstile' => 'Cloudflare Turnstile',

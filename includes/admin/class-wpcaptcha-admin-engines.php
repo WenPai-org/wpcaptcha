@@ -20,7 +20,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			$display       = $admin->get_ecosystem()->get_display();
 			$white_labeled = ! empty( $display['whitelabel'] );
 
-			Wenpai_Admin_Shell::page_head( '验证引擎' );
+			Wenpai_Admin_Shell::page_head( '验证服务' );
 			if ( class_exists( 'WPCaptcha_Multisite_UI', false ) ) {
 				WPCaptcha_Multisite_UI::render_scope_banner( false );
 			}
@@ -33,7 +33,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			self::render_primary_card( $settings, $public, $white_labeled );
 			self::render_failover_card( $settings, $public );
 
-			Wenpai_Admin_UI::savebar( array( 'message' => '验证引擎设置已修改', 'submit_label' => '保存设置' ) );
+			Wenpai_Admin_UI::savebar( array( 'message' => '验证服务设置已修改', 'submit_label' => '保存设置' ) );
 			echo '</form>';
 		}
 
@@ -73,7 +73,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 
 		private static function render_primary_card( array $settings, array $public, $white_labeled = false ) {
 			Wenpai_Admin_UI::card_open( array(
-				'title' => '主验证引擎',
+				'title' => '默认验证服务',
 				'icon'  => 'server',
 				'state' => 'ok',
 			) );
@@ -83,7 +83,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			$primary_ctl    = Wenpai_Admin_UI::seg_radio_html( array(
 				'name'     => 'primary_engine',
 				'value'    => (string) $settings['primary_engine'],
-				'label'    => '主验证引擎选择',
+				'label'    => '默认验证服务选择',
 				'disabled' => $primary_locked,
 				'items'    => array(
 					'wordyeah'  => '无言验证',
@@ -92,8 +92,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				),
 			) );
 			Wenpai_Admin_UI::field_row( array(
-				'label'        => '当前主引擎',
-				'tip'          => '默认使用无言验证（国内直连）；切换为外部引擎后可在「诊断日志」探测节点连通性。',
+				'label'        => '当前验证服务',
+				'tip'          => '默认使用无言验证（国内直连）；切换为第三方服务后可在「诊断日志」探测节点连通性。',
 				'provenance'   => $primary_prov,
 				'locked'       => $primary_locked,
 				'control_html' => $primary_ctl,
@@ -152,7 +152,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				'state' => 'ok',
 			) );
 
-			echo self::build_switch_row( 'client_fallback', '客户端 3.5 秒超时自动兜底', '', $client_fallback_on, false, '', '外部引擎脚本加载超过 3.5 秒时自动切换为无言验证，避免表单卡死。' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+			echo self::build_switch_row( 'client_fallback', '客户端 3.5 秒超时自动兜底', '', $client_fallback_on, false, '', '第三方服务脚本加载超过 3.5 秒时自动切换为无言验证，避免表单卡死。' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_switch_row( 'circuit_breaker_enabled', '服务端 3 秒熔断保护', '', $circuit_on, false, '', '开启后，核验接口连续失败达到阈值即进入 60 秒熔断冷却，避免拖慢登录与结账请求。' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_number_row( 'circuit_breaker_threshold', '服务端熔断阈值', '连续失败次数达到阈值后进入熔断冷却（范围 1 至 10 次，默认 3 次）。', $cb_threshold, 1, 10, array( 'data-wenpai-depends-on' => 'circuit_breaker_enabled' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 			echo self::build_switch_row( 'fail_open_l1', '应急放行保护', '', $fail_open_on, false, '', '上游节点不可达或熔断时，通过本地蜜罐、提交计时与临时校验令牌放行正常访客提交。' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
@@ -186,8 +186,8 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				'items' => array(
 					array(
 						'icon'      => 'plug',
-						'title'     => '第三方引擎凭证（Turnstile / reCAPTCHA.net）',
-						'desc'      => '仅在主引擎切换为外部服务时填写，密钥留空即保持不变。',
+						'title'     => '第三方服务密钥（Turnstile / reCAPTCHA.net）',
+						'desc'      => '仅在默认验证服务切换为第三方服务时填写，密钥留空即保持不变。',
 						'pill'      => array( 'label' => '按需配置', 'tone' => 'mute' ),
 						'body_html' => $third_party,
 						'open'      => 'wordyeah' !== (string) $settings['primary_engine'],
@@ -251,7 +251,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 			$locked      = self::is_locked_on_subsite( $name );
 			$prov        = self::provenance_arg( $name );
 			$placeholder = $is_set ? '已保存（' . $masked . '），留空保持不变' : '请输入密钥';
-			$pill_html   = Wenpai_Admin_UI::pill_html( $is_set ? '已配置' : '未配置', $is_set ? 'ok' : 'mute' );
+			$pill_html   = Wenpai_Admin_UI::pill_html( array( 'text' => $is_set ? '已配置' : '未配置', 'state' => $is_set ? 'ok' : 'mute' ) );
 			$secret_ctl  = Wenpai_Admin_UI::secret_input_html( array(
 				'id'          => $fid,
 				'name'        => $name,
@@ -264,7 +264,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Engines' ) ) {
 				'for'          => $fid,
 				'provenance'   => $prov,
 				'locked'       => $locked,
-				'control_html' => $secret_ctl . ' ' . $pill_html,
+				'control_html' => '<span class="wenpai-row wenpai-row--tight">' . $secret_ctl . $pill_html . '</span>',
 				'desc'         => $desc,
 				'tip'          => $tip,
 			);

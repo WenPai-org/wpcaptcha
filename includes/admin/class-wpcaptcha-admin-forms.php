@@ -28,7 +28,7 @@ if ( ! class_exists( 'WPCaptcha_Admin_Forms' ) ) {
 			if ( $unconfigured ) {
 				Wenpai_Admin_UI::notice( array(
 					'level' => 'warn',
-					'text'  => '尚未配置验证密钥，以下表单当前将自动安全放行，不会锁定登录入口；请在「验证引擎」中填写站点公钥与服务端密钥。',
+					'text'  => '尚未配置验证密钥，以下表单当前将自动安全放行，不会锁定登录入口；请在「验证服务」中填写站点公钥与服务端密钥。',
 				) );
 			} elseif ( ! empty( $sibling['yielding'] ) ) {
 				Wenpai_Admin_UI::notice( array(

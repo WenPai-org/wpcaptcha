@@ -18,12 +18,12 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 = 核心特性 / Key Features =
 
-* **原生无言验证（WordYeah PoW）主引擎**：内置无言验证双节点（`captcha.wenpai.net` 主节点 + `captcha.wuyan.org` 备用节点），零外部第三方域名依赖，开箱即用。
+* **原生无言验证（WordYeah PoW）默认服务**：内置无言验证双节点（`captcha.wenpai.net` 主节点 + `captcha.wuyan.org` 备用节点），零外部第三方域名依赖，开箱即用。
 * **Turnstile 与 reCAPTCHA.net 3.5 秒前端自动兜底**：支持 Cloudflare Turnstile 与 Google reCAPTCHA（默认使用官方 `recaptcha.net` 域名，严禁任何第三方反代）。当海外验证脚本在 3.5 秒内无法加载或超时，前端自动无缝切换至无言验证，不中断访客提交。
 * **3 秒服务端熔断与 Fail-Open L1 防锁死保护**：上游校验接口超时 3 秒即触发熔断计数，连续异常自动进入冷却期并切换至本地 Fail-Open L1 防线（蜜罐字段 + HMAC 签名最短提交时长校验 + WordPress Nonce），防止管理员与正常访客被锁在站点之外。
 * **5 大表单原生集成**：覆盖 WordPress 核心表单（登录、注册、找回密码、评论）、WooCommerce、Contact Form 7、WPForms 与 Elementor Pro Forms，并按需懒加载前端脚本。
 * **安全旁路与防锁死逃生机制**：未配置密钥时自动安全放行不锁死登录入口；支持 `WPCAPTCHA_DISABLE_LOGIN` 常量应急绕过登录验证；自动放行 XML-RPC、WP-CLI、WooCommerce Webhooks（`WC_DOING_WEBHOOK`）、Application Passwords 及具备评论审核权限的已登录管理员，并支持 `wpcaptcha_bypass_request` 过滤器自定义扩展。
-* **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0（v0.19.1）打造的 4 标签页（概览、验证引擎、表单防护、诊断日志）控制台，内置活动引擎节点实时连通性探测、脱敏配置导出、卸载保留开关与前后台白标模式支持。
+* **WenPai Admin UI 4.0 后台工作台**：基于 `wenpai-admin-ui` 4.0（v0.19.1）打造的 4 标签页（概览、验证服务、表单防护、诊断日志）控制台，内置当前验证服务节点实时连通性探测、脱敏配置导出、卸载保留开关与前后台白标模式支持。
 * **开发者与自动化友好**：提供标准 `PLUGIN-INTEROP.md` PHP 公开接口、`wp wpcaptcha` WP-CLI 命令（`status`、`doctor`、`reset-circuit`）及 WordPress 7.0 Abilities API（`wpcaptcha/get-status`、`wpcaptcha/verify-token`）。
 
 = WenPai Ecosystem Compatibility =
@@ -34,15 +34,15 @@ License URI: https://www.gnu.org/licenses/gpl-2.0.html
 == Installation ==
 
 1. 在 WordPress 后台进入「插件 -> 安装插件 -> 上传插件」，上传 `wpcaptcha-1.0.2.zip` 并启用；或将解压后的 `wpcaptcha` 目录上传至 `/wp-content/plugins/`。
-2. 进入「文派验证」后台设置页面，在「验证引擎」标签页中确认主验证引擎（默认无言验证）与兜底策略，填写站点公钥与服务端密钥。
+2. 进入「文派验证」后台设置页面，在「验证服务」标签页中确认默认验证服务（默认无言验证）与兜底策略，填写站点公钥与服务端密钥。
 3. 在「表单防护」标签页中勾选需要保护的表单（WordPress 登录/注册/找回密码/评论、WooCommerce、Contact Form 7、WPForms、Elementor Pro）。
-4. 在「诊断日志」标签页点击「探测节点」，确认当前启用引擎的节点连通性正常。
+4. 在「诊断日志」标签页点击「探测节点」，确认当前验证服务的节点连通性正常。
 
 == Frequently Asked Questions ==
 
 = 如果 Cloudflare Turnstile 或 Google reCAPTCHA 在国内网络无法加载怎么办？ =
 
-WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当主引擎脚本在设定时间内未就绪时，前端会自动切换为无言验证（WordYeah PoW）；若后端上游接口同样超时，3 秒熔断器将触发 Fail-Open L1 本地防线（蜜罐 + 签名提交时长 + Nonce），确保真实访客与管理员不会被锁死。
+WPCaptcha 默认开启 3.5 秒前端超时自动兜底。当前端验证脚本在设定时间内未就绪时，前端会自动切换为无言验证（WordYeah PoW）；若后端上游接口同样超时，3 秒熔断器将触发 Fail-Open L1 本地防线（蜜罐 + 签名提交时长 + Nonce），确保真实访客与管理员不会被锁死。
 
 = 使用 reCAPTCHA 时会经过第三方反向代理吗？ =
 

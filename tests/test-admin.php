@@ -661,6 +661,7 @@ $forbidden_visible = array(
 	'wenpai_site_binding',
 	'wpcy_internal_99',
 	'文派验证码',
+	'引擎',
 	'cURL error',
 	'api.wenpai.net',
 );
@@ -698,6 +699,23 @@ assert_true(
 	'A17.5 Sibling active state renders honest yield notice without raw wordyeah-captcha slug'
 );
 update_option( 'active_plugins', array() );
+
+// Verify secret key rows render inline pill_html via array args inside .wenpai-row--tight (never empty gray pill).
+$plugin->options->update( array( 'wordyeah_secret_key' => '' ) );
+$eng_unset_html = render_tab( $admin, 'engines' );
+assert_true(
+	false !== strpos( $eng_unset_html, '<span class="wenpai-row wenpai-row--tight"><span class="wenpai-field__secret">' )
+	&& false !== strpos( $eng_unset_html, '<span class="pill mute">未配置</span>' )
+	&& false === strpos( $eng_unset_html, '<span class="pill"></span>' ),
+	'A18.1 Engines tab renders inline 未配置 pill inside wenpai-row--tight without empty gray pill'
+);
+$plugin->options->update( array( 'wordyeah_secret_key' => 'wy_sk_pill_check_999' ) );
+$eng_set_html = render_tab( $admin, 'engines' );
+assert_true(
+	false !== strpos( $eng_set_html, '<span class="pill ok">已配置</span>' ),
+	'A18.2 Engines tab renders inline 已配置 ok pill when secret key is configured'
+);
+$plugin->options->update( array( 'wordyeah_secret_key' => '' ) );
 
 echo "\nSummary: {$passed} passed, {$failed} failed.\n";
 exit( $failed > 0 ? 1 : 0 );

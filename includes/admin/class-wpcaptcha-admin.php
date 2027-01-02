@@ -90,14 +90,14 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			if ( ! $this->engine_manager->is_active_engine_configured() ) {
 				$url = $this->get_tab_url( 'engines' );
 				echo '<div class="notice notice-warning"><p>'
-					. esc_html( $brand . '尚未配置站点公钥与服务端密钥。为防止锁定登录入口，前台表单验证已自动放行，请打开「验证引擎」完成配置。' )
-					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '配置验证引擎' ) . '</a></p></div>';
+					. esc_html( $brand . '尚未配置站点公钥与服务端密钥。为防止锁定登录入口，前台表单验证已自动放行，请打开「验证服务」完成配置。' )
+					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '配置验证服务' ) . '</a></p></div>';
 				return;
 			}
 			if ( function_exists( 'get_transient' ) && is_array( get_transient( WPCaptcha_Engine_Manager::CONFIG_ERROR_TRANSIENT ) ) ) {
 				$url = $this->get_tab_url( 'engines' );
 				echo '<div class="notice notice-error"><p>'
-					. esc_html( $brand . '检测到验证引擎服务端密钥校验失败。为防止锁定后台登录，登录入口已自动启用应急放行，请打开「验证引擎」核对服务端密钥并执行节点探测。' )
+					. esc_html( $brand . '检测到验证服务服务端密钥校验失败。为防止锁定后台登录，登录入口已自动启用应急放行，请打开「验证服务」核对服务端密钥并执行节点探测。' )
 					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '核对密钥配置' ) . '</a></p></div>';
 			}
 		}
@@ -194,7 +194,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			};
 			return array(
 				array( 'id' => 'overview', 'label' => '概览', 'url' => $this->get_tab_url( 'overview' ), 'icon_html' => $ico( 'overview' ) ),
-				array( 'id' => 'engines', 'label' => '验证引擎', 'url' => $this->get_tab_url( 'engines' ), 'icon_html' => $ico( 'server' ) ),
+				array( 'id' => 'engines', 'label' => '验证服务', 'url' => $this->get_tab_url( 'engines' ), 'icon_html' => $ico( 'server' ) ),
 				array( 'id' => 'forms', 'label' => '表单防护', 'url' => $this->get_tab_url( 'forms' ), 'icon_html' => $ico( 'shield-check' ) ),
 				array( 'id' => 'tools', 'label' => '诊断日志', 'url' => $this->get_tab_url( 'tools' ), 'icon_html' => $ico( 'tools' ) ),
 			);
@@ -340,7 +340,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				if ( ! empty( $saved['invalid_secret'] ) ) {
 					return array( 'ok' => true, 'level' => 'warn', 'message' => '检测到服务端密钥格式异常或误填了站点公钥，已跳过该密钥保存，请核对后重新输入。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
 				}
-				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证引擎设置已保存。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
+				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证服务设置已保存。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
 			}
 			if ( 'wpcaptcha_save_forms' === $action ) {
 				return array( 'ok' => true, 'level' => 'ok', 'message' => '表单防护开关已保存。', 'redirect_tab' => 'forms', 'settings' => $this->save_forms_settings( $data ) );
@@ -361,7 +361,7 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			}
 			if ( 'wpcaptcha_reset_circuit' === $action ) {
 				$tab = isset( $data['redirect_tab'] ) ? $this->normalize_tab( (string) $data['redirect_tab'] ) : 'tools';
-				return array( 'ok' => true, 'level' => 'ok', 'message' => '已重置全部引擎的熔断器状态。', 'redirect_tab' => $tab, 'reset' => WPCaptcha_CLI::reset_circuit_breakers() );
+				return array( 'ok' => true, 'level' => 'ok', 'message' => '已重置全部验证服务的熔断状态。', 'redirect_tab' => $tab, 'reset' => WPCaptcha_CLI::reset_circuit_breakers() );
 			}
 			if ( 'wpcaptcha_export_settings' === $action ) {
 				$snapshot = $this->options->get_public_snapshot();
