@@ -69,7 +69,16 @@ if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
 		public function render_widget( array $args = array() ) {
 			$site_key    = (string) $this->options->get( 'turnstile_site_key', '' );
 			$timeout_ms  = (int) $this->options->get( 'client_timeout_ms', 3500 );
-			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			$fallback    = isset( $args['fallback_engine'] )
+				? (string) $args['fallback_engine']
+				: (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			if ( 'wordyeah' === $fallback ) {
+				$wy_site   = trim( (string) $this->options->get( 'wordyeah_site_key', '' ) );
+				$wy_secret = trim( (string) $this->options->get( 'wordyeah_secret_key', '' ) );
+				if ( '' === $wy_site || '' === $wy_secret ) {
+					$fallback = 'none';
+				}
+			}
 			$action      = class_exists( 'WPCaptcha_Engine_WordYeah' )
 				? WPCaptcha_Engine_WordYeah::extract_action( $args )
 				: ( isset( $args['action'] ) && is_scalar( $args['action'] ) ? trim( (string) $args['action'] ) : '' );
@@ -185,6 +194,26 @@ if ( ! class_exists( 'WPCaptcha_Engine_Turnstile' ) ) {
 					'error_code'      => '',
 					'error_message'   => '',
 					'transport_error' => false,
+					'upstream_ok'     => true,
+					'http_status'     => $status,
+					'endpoint'        => self::VERIFY_URL,
+				);
+			}
+
+			$error_codes = ( is_array( $decoded ) && isset( $decoded['error-codes'] ) && is_array( $decoded['error-codes'] ) )
+				? $decoded['error-codes']
+				: array();
+			if (
+				in_array( 'invalid-input-secret', $error_codes, true )
+				|| in_array( 'missing-input-secret', $error_codes, true )
+			) {
+				return array(
+					'success'         => false,
+					'engine'          => $this->get_id(),
+					'error_code'      => 'invalid_secret',
+					'error_message'   => 'Turnstile secret key is invalid or misconfigured.',
+					'transport_error' => false,
+					'config_error'    => true,
 					'upstream_ok'     => true,
 					'http_status'     => $status,
 					'endpoint'        => self::VERIFY_URL,

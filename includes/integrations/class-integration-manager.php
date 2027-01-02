@@ -725,6 +725,8 @@ class WPCaptcha_Integration_Manager {
 			'l1_future_timestamp'        => '验证会话已过期，请刷新页面后重试。',
 			'l1_missing_nonce'           => '验证会话已过期，请刷新页面后重试。',
 			'l1_invalid_nonce'           => '验证会话已过期，请刷新页面后重试。',
+			'l1_expired'                 => '验证会话已过期，请刷新页面后重试。',
+			'l1_replayed'                => '验证会话已过期，请刷新页面后重试。',
 			'upstream_unavailable'       => '验证服务暂时繁忙，请刷新重试。',
 			'upstream_timeout'           => '验证服务暂时繁忙，请刷新重试。',
 			'upstream_5xx'               => '验证服务暂时繁忙，请刷新重试。',
@@ -740,6 +742,7 @@ class WPCaptcha_Integration_Manager {
 			'invalid_response_signature' => '人机验证未通过，请刷新后重试。',
 			'verification_failed'        => '人机验证未通过，请刷新后重试。',
 			'missing_secret'             => '验证服务暂时繁忙，请刷新重试。',
+			'invalid_secret'             => '验证服务配置异常，请联系站点管理员。',
 			'unknown_engine'             => '验证服务暂时繁忙，请刷新重试。',
 			'not_initialized'            => '验证服务暂时繁忙，请刷新重试。',
 		);
@@ -820,6 +823,10 @@ class WPCaptcha_Integration_Manager {
 		}
 
 		$wy_sitekey = isset( $s['wordyeah_site_key'] ) ? (string) $s['wordyeah_site_key'] : ( isset( $s['wordyeah_sitekey'] ) ? (string) $s['wordyeah_sitekey'] : '' );
+		$wy_secret  = isset( $s['wordyeah_secret_key'] ) ? (string) $s['wordyeah_secret_key'] : '';
+		if ( 'wordyeah' === $fallback && ( '' === trim( $wy_sitekey ) || '' === trim( $wy_secret ) ) ) {
+			$fallback = 'none';
+		}
 		$ts_sitekey = isset( $s['turnstile_site_key'] ) ? (string) $s['turnstile_site_key'] : ( isset( $s['turnstile_sitekey'] ) ? (string) $s['turnstile_sitekey'] : '' );
 		$rc_sitekey = isset( $s['recaptcha_site_key'] ) ? (string) $s['recaptcha_site_key'] : ( isset( $s['recaptcha_sitekey'] ) ? (string) $s['recaptcha_sitekey'] : '' );
 

@@ -594,12 +594,15 @@ if ( ! class_exists( 'WPCaptcha_Engine_WordYeah' ) ) {
 				$err_msg = self::redact_secrets( (string) $decoded['reason'], $sensitive );
 			}
 
+			$is_config_error = in_array( $status, array( 401, 403 ), true ) && empty( $agent_headers['has_agent_auth'] );
+
 			return array(
 				'success'         => false,
 				'engine'          => $this->get_id(),
-				'error_code'      => 'verification_failed',
+				'error_code'      => $is_config_error ? 'invalid_secret' : 'verification_failed',
 				'error_message'   => $err_msg,
 				'transport_error' => false,
+				'config_error'    => $is_config_error,
 				'upstream_ok'     => true,
 				'http_status'     => $status,
 				'endpoint'        => $endpoint,

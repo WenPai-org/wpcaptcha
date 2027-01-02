@@ -71,6 +71,7 @@ INCLUDE_FILES=(
 	"readme.txt"
 	"LICENSE"
 	"PLUGIN-INTEROP.md"
+	"bisheng.json"
 )
 
 INCLUDE_DIRS=(

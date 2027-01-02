@@ -364,6 +364,7 @@ try {
 		'wpcaptcha/readme.txt',
 		'wpcaptcha/LICENSE',
 		'wpcaptcha/PLUGIN-INTEROP.md',
+		'wpcaptcha/bisheng.json',
 		'wpcaptcha/languages/wpcaptcha.pot',
 		'wpcaptcha/lib/wenpai-admin-ui/VERSION',
 		'wpcaptcha/includes/admin/class-wpcaptcha-admin.php',

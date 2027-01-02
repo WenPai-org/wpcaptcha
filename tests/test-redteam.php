@@ -161,8 +161,11 @@ reset_redteam_mocks();
 $t0        = 1750000000.0;
 $valid_ts  = $plugin->failopen_l1->generate_timestamp_token( $t0 );
 $parts     = explode( '.', $valid_ts );
-$bad_char  = ( 'a' === $parts[2][0] ) ? 'b' : 'a';
-$tampered  = $parts[0] . '.' . $parts[1] . '.' . $bad_char . substr( $parts[2], 1 );
+$sig_idx   = count( $parts ) - 1;
+$bad_char  = ( 'a' === $parts[ $sig_idx ][0] ) ? 'b' : 'a';
+$t_parts   = $parts;
+$t_parts[ $sig_idx ] = $bad_char . substr( $parts[ $sig_idx ], 1 );
+$tampered  = implode( '.', $t_parts );
 $res_sig   = $plugin->failopen_l1->verify(
 	array(
 		WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
@@ -173,8 +176,10 @@ $res_sig   = $plugin->failopen_l1->verify(
 rt_assert_true( is_wp_error( $res_sig ), 'R2.1 Tampered signature returns WP_Error' );
 rt_assert_same( 'wpcaptcha_l1_invalid_signature', $res_sig->get_error_code(), 'R2.2 Tampered signature code is wpcaptcha_l1_invalid_signature' );
 
-$forged_ts = ( (int) $parts[0] - 10 ) . '.' . $parts[1] . '.' . $parts[2];
-$res_forge = $plugin->failopen_l1->verify(
+$f_parts    = $parts;
+$f_parts[0] = (string) ( (int) $parts[0] - 10 );
+$forged_ts  = implode( '.', $f_parts );
+$res_forge  = $plugin->failopen_l1->verify(
 	array(
 		WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
 		WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $forged_ts,
@@ -185,7 +190,7 @@ rt_assert_true( is_wp_error( $res_forge ) && 'wpcaptcha_l1_invalid_signature' ==
 
 $res_malformed = $plugin->failopen_l1->verify(
 	array(
-		WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => '1e10.000.' . $parts[2],
+		WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => '1e10.000.' . $parts[ $sig_idx ],
 	),
 	$t0 + 5.0
 );
@@ -244,7 +249,9 @@ $human_post  = array(
 	WPCaptcha_FailOpen_L1::NONCE_FIELD     => $valid_nonce,
 );
 for ( $i = 0; $i < 3; $i++ ) {
-	wpcaptcha_verify_token( 'wy_tok_cb_' . $i, array( 'payload' => $human_post, 'now' => $t0 + 3.0 ) );
+	$iter_post = $human_post;
+	$iter_post[ WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD ] = $plugin->failopen_l1->generate_timestamp_token( $t0 );
+	wpcaptcha_verify_token( 'wy_tok_cb_' . $i, array( 'payload' => $iter_post, 'now' => $t0 + 3.0 ) );
 }
 rt_assert_same( true, $plugin->engine_manager->is_circuit_open( 'wordyeah' ), 'R4.1 WordYeah circuit breaker opened after 3 failures' );
 $http_calls_before = count( $GLOBALS['wp_mock_http_log'] );
