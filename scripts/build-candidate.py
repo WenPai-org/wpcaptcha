@@ -30,6 +30,7 @@ RUNTIME_FILES = {
     "readme.txt",
     "LICENSE",
     "PLUGIN-INTEROP.md",
+    "bisheng.json",
 }
 KIT_SKIP_PREFIXES = (
     "lib/wenpai-admin-ui/scripts/",
@@ -58,6 +59,7 @@ REQUIRED_RUNTIME_PATHS = (
     "readme.txt",
     "LICENSE",
     "PLUGIN-INTEROP.md",
+    "bisheng.json",
     "lib/wenpai-admin-ui/VERSION",
     "lib/wenpai-admin-ui/php/load.php",
     "includes/admin/class-wpcaptcha-admin.php",

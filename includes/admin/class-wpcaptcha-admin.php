@@ -92,6 +92,13 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				echo '<div class="notice notice-warning"><p>'
 					. esc_html( $brand . '尚未配置站点公钥与服务端密钥。为防止锁定登录入口，前台表单验证已自动放行，请打开「验证引擎」完成配置。' )
 					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '配置验证引擎' ) . '</a></p></div>';
+				return;
+			}
+			if ( function_exists( 'get_transient' ) && is_array( get_transient( WPCaptcha_Engine_Manager::CONFIG_ERROR_TRANSIENT ) ) ) {
+				$url = $this->get_tab_url( 'engines' );
+				echo '<div class="notice notice-error"><p>'
+					. esc_html( $brand . '检测到验证引擎服务端密钥校验失败。为防止锁定后台登录，登录入口已自动启用应急放行，请打开「验证引擎」核对服务端密钥并执行节点探测。' )
+					. ' <a href="' . esc_url( $url ) . '">' . esc_html( '核对密钥配置' ) . '</a></p></div>';
 			}
 		}
 
@@ -330,6 +337,9 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 				if ( ! empty( $saved['swapped_sitekey'] ) ) {
 					return array( 'ok' => true, 'level' => 'warn', 'message' => '检测到站点公钥栏填写了服务端密钥前缀，已跳过公钥保存，请核对公钥与服务端密钥栏位。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
 				}
+				if ( ! empty( $saved['invalid_secret'] ) ) {
+					return array( 'ok' => true, 'level' => 'warn', 'message' => '检测到服务端密钥格式异常或误填了站点公钥，已跳过该密钥保存，请核对后重新输入。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
+				}
 				return array( 'ok' => true, 'level' => 'ok', 'message' => '验证引擎设置已保存。', 'redirect_tab' => 'engines', 'settings' => $saved['settings'] );
 			}
 			if ( 'wpcaptcha_save_forms' === $action ) {
@@ -409,14 +419,27 @@ if ( ! class_exists( 'WPCaptcha_Admin' ) ) {
 			if ( isset( $data['circuit_breaker_threshold'] ) && '' !== trim( $unslash( $data['circuit_breaker_threshold'] ) ) ) {
 				$payload['circuit_breaker_threshold'] = (int) $unslash( $data['circuit_breaker_threshold'] );
 			}
+			$invalid_secret = false;
 			foreach ( WPCaptcha_Options::get_secret_keys() as $secret_key ) {
 				if ( isset( $data[ $secret_key ] ) && '' !== trim( $unslash( $data[ $secret_key ] ) ) ) {
-					$payload[ $secret_key ] = trim( $unslash( $data[ $secret_key ] ) );
+					$candidate = trim( $unslash( $data[ $secret_key ] ) );
+					$cand_low  = strtolower( $candidate );
+					$is_pub_pk = ( 'wordyeah_secret_key' === $secret_key )
+						&& ( 0 === strpos( $cand_low, 'wy_pk_' ) || 0 === strpos( $cand_low, 'pk_' ) || 0 === strpos( $cand_low, 'wy_site_' ) );
+					if ( $is_pub_pk || strlen( $candidate ) < 6 || 1 === preg_match( '/[\s\x00-\x1F\x7F]/', $candidate ) ) {
+						$invalid_secret = true;
+						continue;
+					}
+					$payload[ $secret_key ] = $candidate;
 				}
+			}
+			if ( function_exists( 'delete_transient' ) ) {
+				delete_transient( WPCaptcha_Engine_Manager::CONFIG_ERROR_TRANSIENT );
 			}
 			return array(
 				'settings'        => $this->options->update( $payload ),
 				'swapped_sitekey' => $swapped_sitekey,
+				'invalid_secret'  => $invalid_secret,
 			);
 		}
 

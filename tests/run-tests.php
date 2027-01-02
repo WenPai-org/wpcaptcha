@@ -242,45 +242,51 @@ $GLOBALS['wp_mock_http_fn'] = function () {
 };
 
 $t0          = 1700000000.0;
-$valid_ts    = $plugin->failopen_l1->generate_timestamp_token( $t0 );
 $valid_nonce = wp_create_nonce( WPCaptcha_FailOpen_L1::NONCE_ACTION );
-$human_post  = array(
-	'cf-turnstile-response'                => 'ts_token_1',
-	WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
-	WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $valid_ts,
-	WPCaptcha_FailOpen_L1::NONCE_FIELD     => $valid_nonce,
-);
+$make_human_post = function () use ( $plugin, $t0, $valid_nonce ) {
+	return array(
+		'cf-turnstile-response'                => 'ts_token_1',
+		WPCaptcha_FailOpen_L1::HONEYPOT_FIELD  => '',
+		WPCaptcha_FailOpen_L1::TIMESTAMP_FIELD => $plugin->failopen_l1->generate_timestamp_token( $t0 ),
+		WPCaptcha_FailOpen_L1::NONCE_FIELD     => $valid_nonce,
+	);
+};
 
 for ( $i = 1; $i <= 3; $i++ ) {
-	$r = wpcaptcha_verify_token( 'ts_tok_' . $i, array( 'payload' => $human_post, 'now' => $t0 + 3.0 ) );
+	$r = wpcaptcha_verify_token( 'ts_tok_' . $i, array( 'payload' => $make_human_post(), 'now' => $t0 + 3.0 ) );
 	assert_same( true, $r, "T4.{$i} Timeout #{$i} passes human via Fail-Open L1" );
 }
 
 assert_same( true, $plugin->engine_manager->is_circuit_open( 'turnstile' ), 'T4.4 Circuit breaker opens after 3 consecutive timeouts' );
 assert_same( 3, count( $GLOBALS['wp_mock_http_log'] ), 'T4.5 Exactly 3 upstream HTTP calls made before circuit opened' );
 
-$r4 = wpcaptcha_verify_token( 'ts_tok_4', array( 'payload' => $human_post, 'now' => $t0 + 4.0 ) );
+$human_post = $make_human_post();
+$r4         = wpcaptcha_verify_token( 'ts_tok_4', array( 'payload' => $human_post, 'now' => $t0 + 4.0 ) );
 assert_same( true, $r4, 'T4.6 4th human request passes via open-circuit Fail-Open L1' );
 assert_same( 3, count( $GLOBALS['wp_mock_http_log'] ), 'T4.7 Open circuit short-circuited without calling wp_remote_post' );
 assert_same( 4, $plugin->engine_manager->get_failopen_count(), 'T4.8 Audit counter wpcaptcha_failopen_count incremented to 4' );
 
-$bot_post                                          = $human_post;
+$r4_replay = wpcaptcha_verify_token( 'ts_tok_4_replay', array( 'payload' => $human_post, 'now' => $t0 + 4.5 ) );
+assert_true( is_wp_error( $r4_replay ) && 'wpcaptcha_l1_replayed' === $r4_replay->get_error_code(), 'T4.8b Replaying consumed L1 timestamp token is blocked' );
+
+$bot_post                                          = $make_human_post();
 $bot_post[ WPCaptcha_FailOpen_L1::HONEYPOT_FIELD ] = 'spam-bot-value';
 $r_bot = wpcaptcha_verify_token( 'ts_tok_bot', array( 'payload' => $bot_post, 'now' => $t0 + 5.0 ) );
 assert_true( is_wp_error( $r_bot ) && 'wpcaptcha_l1_honeypot' === $r_bot->get_error_code(), 'T4.9 Honeypot bot blocked with WP_Error during Fail-Open L1' );
 
-$r_fast = wpcaptcha_verify_token( 'ts_tok_fast', array( 'payload' => $human_post, 'now' => $t0 + 0.5 ) );
+$r_fast = wpcaptcha_verify_token( 'ts_tok_fast', array( 'payload' => $make_human_post(), 'now' => $t0 + 0.5 ) );
 assert_true( is_wp_error( $r_fast ) && 'wpcaptcha_l1_too_fast' === $r_fast->get_error_code(), 'T4.10 Sub-1.2s submission blocked with WP_Error' );
 
-$r_cached = wpcaptcha_verify_token( 'ts_tok_cached', array( 'payload' => $human_post, 'now' => $t0 + 90000.0 ) );
-assert_same( true, $r_cached, 'T4.11 Page cached >24h degrades gracefully in Fail-Open L1' );
+$r_expired = wpcaptcha_verify_token( 'ts_tok_expired', array( 'payload' => $make_human_post(), 'now' => $t0 + 90000.0 ) );
+assert_true( is_wp_error( $r_expired ) && 'wpcaptcha_l1_expired' === $r_expired->get_error_code(), 'T4.11 Token older than 24h is rejected instead of bypassing nonce' );
 
 $plugin->options->update( array( 'fail_open_l1' => false ) );
-$r_closed = wpcaptcha_verify_token( 'ts_tok_closed', array( 'payload' => $human_post, 'now' => $t0 + 6.0 ) );
+$r_closed = wpcaptcha_verify_token( 'ts_tok_closed', array( 'payload' => $make_human_post(), 'now' => $t0 + 6.0 ) );
 assert_true( is_wp_error( $r_closed ) && 'wpcaptcha_upstream_unavailable' === $r_closed->get_error_code(), 'T4.12 Fail-Closed mode returns WP_Error on open circuit' );
 
 // P0-5: Fail-Open L1 MUST reject omitted or empty wpcaptcha_ts / wpcaptcha_l1_nonce.
 $plugin->options->update( array( 'fail_open_l1' => true ) );
+$valid_ts   = $plugin->failopen_l1->generate_timestamp_token( $t0 );
 $r_empty_l1 = $plugin->failopen_l1->verify( array(), $t0 + 5.0 );
 assert_true( is_wp_error( $r_empty_l1 ) && 'wpcaptcha_l1_missing_timestamp' === $r_empty_l1->get_error_code(), 'T4.13 L1 rejects completely empty payload (omitted wpcaptcha_ts)' );
 
@@ -465,6 +471,7 @@ $companion_suites = array(
 	__DIR__ . '/test-plugincore-updater.php',
 	__DIR__ . '/unit-golden-template-v0162.php',
 	__DIR__ . '/test-p0-remediation.php',
+	__DIR__ . '/test-release-audit-20270102.php',
 );
 
 foreach ( $companion_suites as $suite_path ) {

@@ -14,10 +14,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 
 	class WPCaptcha_Engine_Manager {
 
-		const CB_TRANSIENT_PREFIX = 'wpcaptcha_cb_';
-		const DAILY_STATS_OPTION  = 'wpcaptcha_daily_stats';
-		const FAILOPEN_COUNT_OPT  = 'wpcaptcha_failopen_count';
-		const MAX_STATS_DAYS      = 30;
+		const CB_TRANSIENT_PREFIX   = 'wpcaptcha_cb_';
+		const HEALTH_PROBE_PREFIX   = 'wpcaptcha_health_';
+		const HEALTH_PROBE_TTL      = 30;
+		const CONFIG_ERROR_TRANSIENT = 'wpcaptcha_config_error_alert';
+		const DAILY_STATS_OPTION    = 'wpcaptcha_daily_stats';
+		const FAILOPEN_COUNT_OPT    = 'wpcaptcha_failopen_count';
+		const MAX_STATS_DAYS        = 30;
 
 		/** @var WPCaptcha_Options */
 		private $options;
@@ -124,6 +127,8 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				'l1_future_timestamp'        => '验证会话已过期，请刷新页面后重试。',
 				'l1_missing_nonce'           => '验证会话已过期，请刷新页面后重试。',
 				'l1_invalid_nonce'           => '验证会话已过期，请刷新页面后重试。',
+				'l1_expired'                 => '验证会话已过期，请刷新页面后重试。',
+				'l1_replayed'                => '验证会话已过期，请刷新页面后重试。',
 				'upstream_unavailable'       => '验证服务暂时繁忙，请刷新重试。',
 				'upstream_timeout'           => '验证服务暂时繁忙，请刷新重试。',
 				'upstream_5xx'               => '验证服务暂时繁忙，请刷新重试。',
@@ -139,6 +144,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				'invalid_response_signature' => '人机验证未通过，请刷新后重试。',
 				'verification_failed'        => '人机验证未通过，请刷新后重试。',
 				'missing_secret'             => '验证服务暂时繁忙，请刷新重试。',
+				'invalid_secret'             => '验证服务配置异常，请联系站点管理员。',
 				'unknown_engine'             => '验证服务暂时繁忙，请刷新重试。',
 				'not_initialized'            => '验证服务暂时繁忙，请刷新重试。',
 			);
@@ -213,6 +219,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 
 			$active_id   = $engine->get_id();
 			$fallback    = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
+			if ( 'wordyeah' === $fallback ) {
+				$wy_fallback = $this->get_engine( 'wordyeah' );
+				if ( null === $wy_fallback || ! $wy_fallback->is_configured() ) {
+					$fallback = 'none';
+				}
+			}
+			$args['fallback_engine'] = $fallback;
 			$timeout_ms  = (int) $this->options->get( 'client_timeout_ms', 3500 );
 			$wy_sitekey  = (string) $this->options->get( 'wordyeah_site_key', '' );
 			$ts_sitekey  = (string) $this->options->get( 'turnstile_site_key', '' );
@@ -361,6 +374,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				&& is_string( $resolved_token )
 				&& '' === $resolved_token
 				&& isset( $this->engines['wordyeah'] )
+				&& $this->engines['wordyeah']->is_configured()
 				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
 				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
 			) {
@@ -402,6 +416,13 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				$configured_fallback = (string) $this->options->get( 'fallback_engine', 'wordyeah' );
 				$wy_engine           = $this->get_engine( 'wordyeah' );
 				if ( 'wordyeah' !== $configured_fallback || null === $wy_engine || ! $wy_engine->is_configured() ) {
+					if (
+						'wordyeah' === $configured_fallback
+						&& self::is_login_context( $context )
+						&& (bool) $this->options->get( 'fail_open_l1', true )
+					) {
+						return $this->handle_upstream_outage( $engine_id, $payload, 'fallback_unconfigured', $context );
+					}
 					$this->increment_daily_stat( 'blocked' );
 					return new WP_Error(
 						'wpcaptcha_fallback_disabled',
@@ -441,6 +462,7 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				&& ! isset( $context['engine'] )
 				&& '' === $resolved_token
 				&& isset( $this->engines['wordyeah'] )
+				&& $this->engines['wordyeah']->is_configured()
 				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
 				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context )
 			) {
@@ -453,6 +475,21 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 				return $this->handle_upstream_outage( $engine_id, $payload, 'circuit_open', $context );
 			}
 
+			// Empty token on login flow: run a 2s cached upstream probe to detect outages/5xx
+			// so broken upstream never traps administrators behind missing_token.
+			$has_agent_auth = 'wordyeah' === $engine_id
+				&& class_exists( 'WPCaptcha_Engine_WordYeah' )
+				&& WPCaptcha_Engine_WordYeah::has_agent_credentials( $context );
+
+			if ( '' === $resolved_token && ! $has_agent_auth && self::is_login_context( $context ) ) {
+				$probe = $this->probe_engine_upstream_health( $engine );
+				if ( ! empty( $probe['unhealthy'] ) ) {
+					$reason = ! empty( $probe['reason'] ) ? (string) $probe['reason'] : 'upstream_unreachable';
+					$this->record_engine_failure( $engine_id, $reason );
+					return $this->handle_upstream_outage( $engine_id, $payload, $reason, $context );
+				}
+			}
+
 			$result = $this->run_engine_verify_with_hooks( $engine, $resolved_token, $context );
 
 			if ( ! empty( $result['success'] ) ) {
@@ -463,6 +500,26 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 
 			if ( ! empty( $result['upstream_ok'] ) ) {
 				$this->record_engine_success( $engine_id );
+			}
+
+			if ( ! empty( $result['config_error'] ) ) {
+				if ( function_exists( 'set_transient' ) ) {
+					set_transient(
+						self::CONFIG_ERROR_TRANSIENT,
+						array(
+							'engine'      => $engine_id,
+							'error_code'  => ! empty( $result['error_code'] ) ? (string) $result['error_code'] : 'invalid_secret',
+							'detected_at' => time(),
+						),
+						3600
+					);
+				}
+				if ( function_exists( 'do_action' ) ) {
+					do_action( 'wpcaptcha_config_error', $engine_id, $result, $context );
+				}
+				if ( self::is_login_context( $context ) && (bool) $this->options->get( 'fail_open_l1', true ) ) {
+					return $this->handle_upstream_outage( $engine_id, $payload, 'invalid_secret', $context );
+				}
 			}
 
 			if ( ! empty( $result['transport_error'] ) ) {
@@ -553,7 +610,96 @@ if ( ! class_exists( 'WPCaptcha_Engine_Manager' ) ) {
 		public function record_engine_success( $engine_id ) {
 			if ( function_exists( 'delete_transient' ) ) {
 				delete_transient( self::CB_TRANSIENT_PREFIX . $engine_id );
+				delete_transient( self::HEALTH_PROBE_PREFIX . $engine_id );
 			}
+		}
+
+		/**
+		 * Lightweight 2s cached upstream health probe used when a login flow submits an empty token.
+		 *
+		 * @param WPCaptcha_Engine_Interface $engine Active captcha engine.
+		 * @return array{unhealthy: bool, reason: string, cached: bool}
+		 */
+		public function probe_engine_upstream_health( WPCaptcha_Engine_Interface $engine ) {
+			$engine_id = $engine->get_id();
+			$cache_key = self::HEALTH_PROBE_PREFIX . $engine_id;
+
+			if ( function_exists( 'get_transient' ) ) {
+				$cached = get_transient( $cache_key );
+				if ( is_array( $cached ) && array_key_exists( 'unhealthy', $cached ) ) {
+					return array(
+						'unhealthy' => (bool) $cached['unhealthy'],
+						'reason'    => isset( $cached['reason'] ) ? (string) $cached['reason'] : '',
+						'cached'    => true,
+					);
+				}
+			}
+
+			$endpoints = $engine->get_health_endpoints();
+			if ( empty( $endpoints ) || ! is_array( $endpoints ) ) {
+				return array( 'unhealthy' => false, 'reason' => '', 'cached' => false );
+			}
+
+			$has_head = function_exists( 'wp_remote_head' );
+			$has_get  = function_exists( 'wp_remote_get' );
+			if ( ! $has_head && ! $has_get ) {
+				return array( 'unhealthy' => false, 'reason' => '', 'cached' => false );
+			}
+
+			$unhealthy   = true;
+			$last_reason = 'upstream_unreachable';
+			$req_args    = array(
+				'timeout'     => 2,
+				'redirection' => 2,
+			);
+
+			foreach ( $endpoints as $url ) {
+				$url = trim( (string) $url );
+				if ( '' === $url ) {
+					continue;
+				}
+				if ( $has_head ) {
+					// wenpai-lint-disable-next-line no-sync-http-on-render -- POST login fail-open 2s health probe cached 30s.
+					$resp = wp_remote_head( $url, $req_args );
+				} else {
+					// wenpai-lint-disable-next-line no-sync-http-on-render -- POST login fail-open 2s health probe cached 30s.
+					$resp = wp_remote_get( $url, $req_args );
+				}
+
+				if ( function_exists( 'is_wp_error' ) && is_wp_error( $resp ) ) {
+					$last_reason = 'upstream_timeout';
+					continue;
+				}
+
+				$status = function_exists( 'wp_remote_retrieve_response_code' )
+					? (int) wp_remote_retrieve_response_code( $resp )
+					: 0;
+
+				if ( $status >= 1 && $status < 500 ) {
+					$unhealthy   = false;
+					$last_reason = '';
+					break;
+				}
+				$last_reason = $status >= 500 ? 'upstream_5xx' : 'upstream_unreachable';
+			}
+
+			$result = array(
+				'unhealthy' => $unhealthy,
+				'reason'    => $last_reason,
+				'cached'    => false,
+			);
+			if ( function_exists( 'set_transient' ) ) {
+				set_transient(
+					$cache_key,
+					array(
+						'unhealthy' => $unhealthy,
+						'reason'    => $last_reason,
+					),
+					self::HEALTH_PROBE_TTL
+				);
+			}
+
+			return $result;
 		}
 
 		public function reset_circuit( $engine_id = '' ) {

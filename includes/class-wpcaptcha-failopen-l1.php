@@ -13,17 +13,18 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 
 	class WPCaptcha_FailOpen_L1 {
 
-		const HONEYPOT_FIELD        = 'wpcaptcha_hp';
-		const TIMESTAMP_FIELD       = 'wpcaptcha_ts';
-		const NONCE_FIELD           = 'wpcaptcha_l1_nonce';
-		const NONCE_ACTION          = 'wpcaptcha_l1_guard';
-		const SECRET_OPTION         = 'wpcaptcha_l1_signing_secret';
-		const MIN_SUBMIT_SECONDS    = 1.2;
-		const MAX_TOKEN_AGE_SECONDS = 86400; // 24 hours.
-		const MAX_TIMESTAMP_BYTES   = 128;
+		const HONEYPOT_FIELD          = 'wpcaptcha_hp';
+		const TIMESTAMP_FIELD         = 'wpcaptcha_ts';
+		const NONCE_FIELD             = 'wpcaptcha_l1_nonce';
+		const NONCE_ACTION            = 'wpcaptcha_l1_guard';
+		const SECRET_OPTION           = 'wpcaptcha_l1_signing_secret';
+		const REPLAY_TRANSIENT_PREFIX = 'wpcaptcha_l1_used_';
+		const MIN_SUBMIT_SECONDS      = 1.2;
+		const MAX_TOKEN_AGE_SECONDS   = 86400; // 24 hours hard upper bound.
+		const MAX_TIMESTAMP_BYTES     = 128;
 
 		/**
-		 * Generate a signed timestamp token for minimum submit duration checks.
+		 * Generate a signed single-use timestamp token (<sec>.<ms>.<jti>.<hmac>).
 		 *
 		 * @param float|null $now Optional Unix timestamp for deterministic testing.
 		 * @return string
@@ -31,9 +32,15 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 		public function generate_timestamp_token( $now = null ) {
 			$ts  = null !== $now ? (float) $now : microtime( true );
 			$raw = sprintf( '%.3f', $ts );
-			$sig = hash_hmac( 'sha256', $raw, $this->get_signing_key() );
+			try {
+				$jti = bin2hex( random_bytes( 8 ) );
+			} catch ( Exception $e ) {
+				$jti = substr( hash( 'sha256', $raw . uniqid( '', true ) . mt_rand() ), 0, 16 );
+			}
+			$payload = $raw . '.' . $jti;
+			$sig     = hash_hmac( 'sha256', $payload, $this->get_signing_key() );
 
-			return $raw . '.' . $sig;
+			return $payload . '.' . $sig;
 		}
 
 		/**
@@ -134,12 +141,41 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 
 			$parts = explode( '.', $token );
 
-			// Format is "<seconds>.<millis>.<hex_sig>" (3 parts).
-			if (
-				count( $parts ) !== 3
-				|| ! ctype_digit( $parts[0] )
-				|| ! ctype_digit( $parts[1] )
-			) {
+			// Current format: "<seconds>.<millis>.<jti>.<hex_sig>" (4 parts).
+			// Legacy format accepted for in-flight pages during upgrade: "<seconds>.<millis>.<hex_sig>" (3 parts).
+			$part_count = count( $parts );
+			if ( 4 === $part_count ) {
+				if (
+					! ctype_digit( $parts[0] )
+					|| ! ctype_digit( $parts[1] )
+					|| 1 !== preg_match( '/^[a-f0-9]{16,32}$/', $parts[2] )
+					|| '' === $parts[3]
+				) {
+					return array(
+						'passed'               => false,
+						'degraded_cached_page' => false,
+						'code'                 => 'wpcaptcha_l1_invalid_timestamp',
+						'message'              => 'Verification failed: malformed timing token.',
+					);
+				}
+				$raw_ts      = $parts[0] . '.' . $parts[1];
+				$jti         = $parts[2];
+				$signed_body = $raw_ts . '.' . $jti;
+				$sig         = $parts[3];
+			} elseif ( 3 === $part_count ) {
+				if ( ! ctype_digit( $parts[0] ) || ! ctype_digit( $parts[1] ) || '' === $parts[2] ) {
+					return array(
+						'passed'               => false,
+						'degraded_cached_page' => false,
+						'code'                 => 'wpcaptcha_l1_invalid_timestamp',
+						'message'              => 'Verification failed: malformed timing token.',
+					);
+				}
+				$raw_ts      = $parts[0] . '.' . $parts[1];
+				$signed_body = $raw_ts;
+				$sig         = $parts[2];
+				$jti         = substr( hash( 'sha256', $token ), 0, 16 );
+			} else {
 				return array(
 					'passed'               => false,
 					'degraded_cached_page' => false,
@@ -148,9 +184,7 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 				);
 			}
 
-			$raw_ts   = $parts[0] . '.' . $parts[1];
-			$sig      = $parts[2];
-			$expected = hash_hmac( 'sha256', $raw_ts, $this->get_signing_key() );
+			$expected = hash_hmac( 'sha256', $signed_body, $this->get_signing_key() );
 
 			if ( ! hash_equals( $expected, $sig ) ) {
 				return array(
@@ -180,13 +214,18 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 				);
 			}
 
+			// Hard maximum token age (24h): never bypass WP nonce or allow indefinite replay.
 			if ( $elapsed > self::MAX_TOKEN_AGE_SECONDS ) {
-				// Cached page older than 24h: degrade gracefully without locking out the user.
-				$degraded_cached_page = true;
+				return array(
+					'passed'               => false,
+					'degraded_cached_page' => false,
+					'code'                 => 'wpcaptcha_l1_expired',
+					'message'              => 'Verification failed: timing token has expired.',
+				);
 			}
 
-			// 3. WordPress nonce check (REQUIRED unless degraded from validly signed >24h cached page).
-			if ( ! $degraded_cached_page && function_exists( 'wp_verify_nonce' ) ) {
+			// 3. WordPress nonce check (ALWAYS required when available).
+			if ( function_exists( 'wp_verify_nonce' ) ) {
 				if ( ! isset( $payload[ self::NONCE_FIELD ] ) ) {
 					return array(
 						'passed'               => false,
@@ -225,10 +264,24 @@ if ( ! class_exists( 'WPCaptcha_FailOpen_L1' ) ) {
 				}
 			}
 
+			// 4. Single-use anti-replay check on jti.
+			$replay_key = self::REPLAY_TRANSIENT_PREFIX . $jti;
+			if ( function_exists( 'get_transient' ) && false !== get_transient( $replay_key ) ) {
+				return array(
+					'passed'               => false,
+					'degraded_cached_page' => false,
+					'code'                 => 'wpcaptcha_l1_replayed',
+					'message'              => 'Verification failed: timing token has already been used.',
+				);
+			}
+			if ( function_exists( 'set_transient' ) ) {
+				set_transient( $replay_key, 1, self::MAX_TOKEN_AGE_SECONDS );
+			}
+
 			return array(
 				'passed'               => true,
-				'degraded_cached_page' => $degraded_cached_page,
-				'code'                 => $degraded_cached_page ? 'wpcaptcha_l1_cached_grace' : 'wpcaptcha_l1_passed',
+				'degraded_cached_page' => false,
+				'code'                 => 'wpcaptcha_l1_passed',
 				'message'              => 'L1 verification passed.',
 			);
 		}

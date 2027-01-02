@@ -49,11 +49,15 @@ $wpcaptcha_uninstall_site = static function () {
 		}
 	}
 
-	// Circuit breaker, probe result, and entitlement transients.
+	// Circuit breaker, health probe, config alert, probe result, and entitlement transients.
 	$transients_to_delete = array(
 		'wpcaptcha_cb_wordyeah',
 		'wpcaptcha_cb_turnstile',
 		'wpcaptcha_cb_recaptcha',
+		'wpcaptcha_health_wordyeah',
+		'wpcaptcha_health_turnstile',
+		'wpcaptcha_health_recaptcha',
+		'wpcaptcha_config_error_alert',
 		'wpcaptcha_admin_probe_result',
 		'wpcaptcha_license_entitlement',
 	);
@@ -81,13 +85,13 @@ $wpcaptcha_uninstall_site = static function () {
 	) {
 		$wpdb    = $GLOBALS['wpdb'];
 		$options = $wpdb->options;
-		$like_v  = '_transient_wpcaptcha_admin_notice_%';
-		$like_t  = '_transient_timeout_wpcaptcha_admin_notice_%';
 		$wpdb->query(
 			$wpdb->prepare(
-				"DELETE FROM {$options} WHERE option_name LIKE %s OR option_name LIKE %s",
-				$like_v,
-				$like_t
+				"DELETE FROM {$options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s",
+				'_transient_wpcaptcha_admin_notice_%',
+				'_transient_timeout_wpcaptcha_admin_notice_%',
+				'_transient_wpcaptcha_l1_used_%',
+				'_transient_timeout_wpcaptcha_l1_used_%'
 			)
 		);
 	}
